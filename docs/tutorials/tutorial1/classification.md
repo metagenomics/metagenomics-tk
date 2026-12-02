@@ -125,7 +125,7 @@ You already have an estimate of the completeness and contamination of your genom
     What do you observe? 
     
     ??? Solution
-        Not all genes are classified the same way as the corresponding MAG. Genes are classified using an LCA with mmseqs taxonomy, MAGs are classified using GTDBtk. If in doubt, the GTDBtk classification is probably more accurate.
+        Not all genes are classified the same way as the corresponding MAG. Genes are classified using either MMseqs2 taxonomy (LCA) or Metabuli, depending on the configured annotation tool, MAGs are classified using GTDBtk. If in doubt, the GTDBtk classification is probably more accurate.
     
 
 ---

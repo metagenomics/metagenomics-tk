@@ -175,62 +175,51 @@ steps:
       additionalParams: " --mincontiglen 500 "
     whokaryote:
       additionalParams: " --minsize 3000 "
-    mmseqs2:
+    diamond:
+      chunkSize: 20000
       kegg:
         additionalParams:
-          search : ' --max-seqs 300 --max-accept 50 -c 0 --cov-mode 2 --start-sens 4 --sens-steps 1 -s 6 --num-iterations 2 -e 0.001 --e-profile 0.01 --db-load-mode 3 '
+          search: ' --sensitive --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: s3://databases_internal/kegg-mirror-202506_mmseqs.tar.zst
-            md5sum: 85f7eee2bf93909657cc875f07ec969b
+            source: s3://databases_internal/kegg-mirror-202506.dmnd.gz
+            md5sum: 7b2366b831730069d0f43f8df237e65e
             s5cmd:
               params: '--retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080'
-      vfdb:
-        additionalParams:
-          search : ' --max-seqs 300 --max-accept 50 -c 0 --cov-mode 2 --start-sens 4 --sens-steps 1 -s 6 --num-iterations 2 -e 0.001 --e-profile 0.01 --db-load-mode 3 '
-          additionalColumns: ""
-        database:
-          download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/vfdb_full_20250620.tar.zst
-            md5sum: f2ab1259b36fa906ff91f2575e8ee442
       bacmet20_experimental:
         additionalParams:
-          search : ' --max-seqs 300 --max-accept 50 -c 0 --cov-mode 2 --start-sens 4 --sens-steps 1 -s 6 --num-iterations 2 -e 0.001 --e-profile 0.01 --db-load-mode 3 '
+          search: ' --sensitive --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_experimental.tar.zst
-            md5sum: 57a6d328486f0acd63f7e984f739e8fe
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_experimental.dmnd.gz
+            md5sum: 92cc5f432ae1a26b2861dd8342a7f6c9
       bacmet20_predicted:
         additionalParams:
-          search : ' --max-seqs 300 --max-accept 50 -c 0 --cov-mode 2 --start-sens 4 --sens-steps 1 -s 6 --num-iterations 2 -e 0.001 --e-profile 0.01 --db-load-mode 3 '
+          search: ' --sensitive --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_predicted.tar.zst
-            md5sum: 55902401a765fc460c09994d839d9b64
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_predicted.dmnd.gz
+            md5sum: 45ea8ca066d9122222d6cf14af3675be
       uniref90:
         additionalParams:
-          search : ' --max-seqs 300 --max-accept 50 -c 0 --cov-mode 2 --start-sens 4 --sens-steps 1 -s 6 --num-iterations 2 -e 0.001 --e-profile 0.01 --db-load-mode 3 '
+          search: ' --sensitive --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/uniref90_20250604_mmseqs.tar.zst
-            md5sum: 6889d75f437857a07b23c6150cd938bf
-    mmseqs2_taxonomy:
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/uniref90_20250604.dmnd.gz
+            md5sum: c97d5a75011f98a11751703932085354
+    metabuli:
       # Run taxonomy classification on MAGs and unbinable contigs or just the later
       runOnMAGs: true
       gtdb:
-        # High sensitivity mode parameters only work for quality MAGs, for unbinable contigs use default parameters
-        params: ' --blacklist "" --lca-ranks superkingdom,phylum,class,order,family,genus,species,subspecies  --max-seqs 300 --max-accept 50 --cov-mode 2 -e 0.001 --e-profile 0.01 '
-        # Load database into memory to speed up classification, only works if --db-load-mode 3 is set in params
-        ramMode: false
-        initialMaxSensitivity: 6
+        params: ' '
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/gtdb_r226_mmseqs_taxonomy.tar.gz
-            md5sum: a1d77c776a16666ad97ce4945e5e7a35
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/metabuli_gtdb226.tar.gz
+            md5sum: 7b76a4b3de759795a0cab37c5a49449f
     rgi:
       # --include_loose includes matches of more distant homologs of AMR genes which may also report spurious partial matches
       # --include_nudge Partial ORFs may do not pass curated bitscore cut-offs or novel samples may contain divergent alleles, so nudging 

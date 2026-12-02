@@ -134,16 +134,16 @@ steps:
       additionalParams: " --mincontiglen 500 "
     whokaryote:
       additionalParams: " --minsize 3000 "
-    mmseqs2:
+    diamond:
       chunkSize: 20000
       bacmet20_experimental:
         additionalParams:
-          search : ' --max-seqs 300 --max-accept 50 -c 0.8 --cov-mode 0 --start-sens 4 --sens-steps 1 -s 6 --num-iterations 2 -e 0.001 --e-profile 0.01 --db-load-mode 3 '
+          search: ' --sensitive --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_experimental.tar.zst
-            md5sum: 57a6d328486f0acd63f7e984f739e8fe
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_experimental.dmnd.gz
+            md5sum: 92cc5f432ae1a26b2861dd8342a7f6c9
 resources:
   highmemLarge:
     cpus: 28
