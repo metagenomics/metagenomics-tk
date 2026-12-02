@@ -170,48 +170,30 @@ steps:
       additionalParams: " --mincontiglen 200 "
     whokaryote:
       additionalParams: " --minsize 3000 "
-    mmseqs2:
+    diamond:
       chunkSize: 20000
       kegg:
         additionalParams:
-          search : ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
+          search: ' --fast --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
-          extractedDBPath: '/vol/spool/toolkit/kegg-mirror-202506_mmseqs/keggDB'
-
-#      vfdb:
-#        params: ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
-#        database:
-#          download:
-#            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/vfdb_full_20250620.tar.zst
-#            md5sum: f2ab1259b36fa906ff91f2575e8ee442
-#      bacmet20_experimental:
-#        params: ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
-#        database:
-#          download:
-#            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_experimental.tar.zst
-#            md5sum: 57a6d328486f0acd63f7e984f739e8fe
+          extractedDBPath: '/vol/spool/toolkit/kegg-mirror-202506.dmnd'
       uniref90:
         additionalParams:
-          search : ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
+          search: ' --fast --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
-
-
         database:
           download:
-            source: s3://databases/uniref90_20250604_mmseqs/*
-            md5sum: 6889d75f437857a07b23c6150cd938bf
-            s5cmd:
-              params: '--retry-count 30 --no-verify-ssl  --no-sign-request  --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080'
-
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/uniref90_20250604.dmnd.gz
+            md5sum: c97d5a75011f98a11751703932085354
       bacmet20_predicted:
         additionalParams:
-          search : ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
+          search: ' --fast --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_predicted.tar.zst
-            md5sum: 55902401a765fc460c09994d839d9b64
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_predicted.dmnd.gz
+            md5sum: 45ea8ca066d9122222d6cf14af3675be
     metaeuk:
       chunkSize: 20000
       uniref90:
@@ -228,16 +210,14 @@ steps:
         download:
           source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/card_broadstreet-v4.0.1.tar.bz2
           md5sum: 2396eaf95f2d35c58c135f7db2211dbb
-    mmseqs2_taxonomy:
+    metabuli:
       runOnMAGs: true
-      ncbi_nr:
-        params: ' --orf-filter-s 1 -e 1e-15'
-        ramMode: false
-        initialMaxSensitivity: 1
+      gtdb:
+        params: ' '
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/nr_2023-04-29_mmseqs_taxonomy.tar.zst
-            md5sum: 79b9fb6b3dada41e602d70e12e7351c2
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/metabuli_gtdb226.tar.gz
+            md5sum: 7b76a4b3de759795a0cab37c5a49449f
     keggFromBlast:
       database:
         extractedDBPath: "/vol/spool/toolkit/kegg-links-mirror-202506/" 

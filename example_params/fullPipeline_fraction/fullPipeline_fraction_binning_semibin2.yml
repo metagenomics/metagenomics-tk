@@ -39,14 +39,14 @@ steps:
     semibin2:
       additionalParams:  "--environment global"
   annotation:
-    mmseqs2:
+    diamond:
       chunkSize: 7000
       kegg:
         additionalParams:
-          search : ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
+          search: ' --fast --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
-          extractedDBPath: '/vol/spool/toolkit/kegg-mirror-202506_mmseqs/keggDB'
+          extractedDBPath: '/vol/spool/toolkit/kegg-mirror-202506.dmnd'
 resources:
   highmemLarge:
     cpus: 28

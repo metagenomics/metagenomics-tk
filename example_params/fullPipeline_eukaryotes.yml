@@ -154,16 +154,16 @@ steps:
       additionalParams: " --mincontiglen 200 "
     whokaryote:
       additionalParams: " --minsize 3000 "
-    mmseqs2:
+    diamond:
       chunkSize: 20000
       bacmet20_predicted:
         additionalParams:
-          search : ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
+          search: ' --fast --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
           download:
-            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_predicted.tar.zst
-            md5sum: 55902401a765fc460c09994d839d9b64
+            source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/bacmet20_predicted.dmnd.gz
+            md5sum: 45ea8ca066d9122222d6cf14af3675be
     metaeuk:
       chunkSize: 20000
       uniref90:

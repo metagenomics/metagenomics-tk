@@ -13,7 +13,7 @@ steps:
         chunkSize: 20000
         bacmet:
           additionalParams:
-            search: ' --very-sensitive --max-target-seqs 150 -e 1e-5'
+            search: ' --fast --max-target-seqs 150 -e 1e-5'
             additionalColumns: ""
           database:
             download:
