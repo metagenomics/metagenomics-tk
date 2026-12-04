@@ -54,8 +54,8 @@ steps:
       additionalParams: "  "
       fastg: true
     # Alternative: metaFlye assembly of the ONT reads with optional polishing steps
-    # (racon -> medaka -> pilon). Do not enable metaFlye together with metaspades
-    # without metaflyeSubassemblies, otherwise both assemblies are returned per sample.
+    # (racon -> medaka -> pilon). Do not enable metaFlye together with metaspades,
+    # otherwise both assemblies are returned per sample.
     # metaflye:
     #   additionalParams: " -i 1 "
     #   quality: " --nano-raw "
@@ -74,10 +74,6 @@ steps:
     #     bwa2_mem: ""
     # pilon:
     #   additionalParams: ""
-    # Combines an Illumina metaSPAdes assembly with the metaFlye assembly
-    # metaflyeSubassemblies:
-    #   metaspades:
-    #     additionalParams: "  "
   binningHybrid:
     bwa2:
       additionalParams:
