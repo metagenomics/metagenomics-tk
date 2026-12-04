@@ -1,71 +1,8 @@
 nextflow.enable.dsl=2
 
-//TODO: remove unneeded imports
 include { pGetBinStatistics as pGetBinStatistics; \
-	pCovermContigsCoverage; pCovermGenomeCoverage; pMinimap2; pBwa2; pSamtoolsMerge } from './processes'
-
-/*
-*
-* Input element is returns as an entry in a list.
-*
-*/
-def aslist(element){
-  if(element instanceof Collection){
-    return element;
-  } else {
-    return [element];
-  }
-}
-
-
-/*
-*
-* Method takes a list of the form [SAMPLE, [BIN1 path, BIN2 path]] as input
-* and produces a flattend list of the form [SAMPLE, BIN 1 path, BIN 2 path]
-*
-*/
-def flattenBins(binning){
-  def chunkList = [];
-  def SAMPLE_IDX = 0;
-  def BIN_PATHS_IDX = 1;
-  binning[BIN_PATHS_IDX].each {
-     chunkList.add([binning[SAMPLE_IDX], it]);
-  }
-  return chunkList;
-}
-
-
-/*
-*
-* Method takes two channels with map entries and two keys as input.
-* Channels are joined by the keys provided.
-* Resulting channel is returned as output.
-*
-*/
-def mapJoin(channel_a, channel_b, key_a, key_b){
-    channel_a \
-        | map{ it -> [it[key_a], it] } \
-        | cross(channel_b | map{it -> [it[key_b], it]}) \
-        | map { it[0][1] + it[1][1] }
-}
-
-
-/*
-*
-* Method takes a list of lists of the form [[SAMPLE, BIN 1 path]] 
-* and produces a map of the form [BIN_ID:bin.name, SAMPLE:sample, PATH:bin]
-*
-*/
-def createMap(binning){
-  def chunkList = [];
-  binning.each {
-     def sample = it[0]
-     def bin = file(it[1]) 
-     def binMap = [BIN_ID:bin.name, SAMPLE:sample, PATH:bin]
-     chunkList.add(binMap)
-  };
-  return chunkList;
-}
+	pCovermContigsCoverage; pMinimap2; pBwa2; pSamtoolsMerge } from './processes'
+include { createMap ; mapJoin } from '../utils/methods'
 
 process pMetabatHybrid {
 
@@ -81,7 +18,7 @@ process pMetabatHybrid {
       tuple val(sample), path(contigs, stageAs: 'contigs.fasta'), path(ontBam, stageAs: 'ontMapping.bam'), path(illuminaBam, stageAs: 'illuminaMapping.bam')
 
     output:
-      tuple val("${sample}"), file("${sample}_bin.*.fa"), optional: true, emit: bins
+      tuple val("${sample}"), path("${sample}_bin.*.fa", arity: '0..*'), emit: bins
       tuple val("${sample}"), file("${sample}_notBinned.fa"), optional: true, emit: notBinned
       tuple val("${sample}"), file("${sample}_bin_contig_mapping.tsv"), optional: true, emit: binContigMapping
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
@@ -158,12 +95,12 @@ workflow _wHybridBinning {
     pMetabatHybrid(metabatInput)
 
     pMetabatHybrid.out.bins | set { bins }
-    // Ensure that in case just one bin is produced that it still is a list
-    bins | map({ it -> it[1] = aslist(it[1]); it  }) | set{ binsList }
-
     // Flatten metabat outputs per sample and create a map with the 
     // following entries [BIN_ID:bin.name, SAMPLE:sample, PATH:bin]
-    binsList | map { it -> flattenBins(it) } | flatMap {it -> createMap(it)} | set {binMap}
+    bins
+        | map { it -> Utils.flattenTuple(it) }
+        | flatMap { it -> createMap(it) }
+        | set { binMap }
 
     pMetabatHybrid.out.notBinned | set { notBinned }
  
@@ -188,7 +125,7 @@ workflow _wHybridBinning {
 
   emit:
     binsStats = binMap
-    bins = binsList
+    bins = bins
     mapping = combinedBAM
     notBinnedContigs = notBinned
     unmappedReads = unmappedReads
