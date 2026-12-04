@@ -6,7 +6,9 @@ include { pMinimap2Index as pMinimap2IndexLong; \
 
 include { pDumpLogs } from '../utils/processes'
 
-include { pCovermGenomeCoverage; } from '../binning/processes'
+include { pCovermGenomeCoverage as pCovermGenomeCoverage; \
+          pCovermGenomeCoverage as pCovermGenomeCoverageONT; \
+        } from '../binning/processes'
 
 def getModulePath(module){
     return module.name + '/' + module.version.major + "." +
@@ -39,8 +41,8 @@ process pVerticalConcatFinal {
     output:
     path("abundance.tsv")
 
-    shell:
-    template("verticalConcat.sh")
+    script:
+    template "verticalConcat.sh"
 }
 
 
@@ -58,8 +60,8 @@ process pVerticalConcat {
     output:
     path("abundance.tsv")
 
-    shell:
-    template("verticalConcat.sh")
+    script:
+    template "verticalConcat.sh"
 }
 
 
@@ -68,34 +70,45 @@ process pVerticalConcat {
 
 process pBwaIndex {
     container "${params.bwa_image}"
-    label 'highmemLarge'
+
+    memory { Utils.getMemoryResources(params.resources.highmemLarge, "", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemLarge, "", task.attempt, params.resources) }
+
     when params.steps.containsKey("readMapping") && params.steps.readMapping.containsKey("bwa")
     input:
       path(representatives)
     output:
       path('*.{amb,ann,bwt,pac,sa,fa}')
-    shell:
+    script:
       """
-      bwa index !{params.steps.readMapping.bwa.additionalParams.bwa_index} !{representatives}
+      bwa index ${params.steps.readMapping.bwa.additionalParams.bwa_index} ${representatives}
       """
 }
 
 process pBwa2Index {
     container "${params.bwa2_image}"
-    label 'highmemLarge'
+
+    memory { Utils.getMemoryResources(params.resources.highmemLarge, "", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemLarge, "", task.attempt, params.resources) }
+
     when params.steps.containsKey("readMapping") && params.steps.readMapping.containsKey("bwa2")
     input:
       path(representatives)
     output:
       path('*.{0123,amb,ann,64,pac}')
-    shell:
+    script:
       """
-      bwa-mem2 index !{params.steps.readMapping.bwa2.additionalParams.bwa2_index} !{representatives}
+      bwa-mem2 index ${params.steps.readMapping.bwa2.additionalParams.bwa2_index} ${representatives}
       """
 }
 
 process pMapBwa {
-    label 'highmemLarge'
+    memory { Utils.getMemoryResources(params.resources.highmemLarge, "${sampleID}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemLarge, "${sampleID}", task.attempt, params.resources) }
+
     container "${params.samtools_bwa_image}"
     when params.steps.containsKey("readMapping") && params.steps.readMapping.containsKey("bwa")
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput(params.runid ,"bwa", filename) }
@@ -105,14 +118,16 @@ process pMapBwa {
       tuple val("${sampleID}"), path("*bam"), path("*bai"), emit: alignment
       tuple val("${sampleID}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
-    shell:
+    script:
     output = getOutput(params.runid, "bwa", "")
-    template('bwa.sh')
+    template 'bwa.sh'
 }
 
 
 process pMapBwa2 {
-    label 'highmemLarge'
+    memory { Utils.getMemoryResources(params.resources.highmemLarge, "${sampleID}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemLarge, "${sampleID}", task.attempt, params.resources) }
     container "${params.samtools_bwa2_image}"
     when params.steps.containsKey("readMapping") && params.steps.readMapping.containsKey("bwa2")
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput(params.runid ,"bwa2", filename) }
@@ -124,9 +139,9 @@ process pMapBwa2 {
       tuple val("${sampleID}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
     output = getOutput(params.runid, "bwa2", "")
-    template('bwa2.sh')
+    template 'bwa2.sh'
 }
 
 
@@ -224,6 +239,24 @@ workflow _wCreateRelativeAbundanceMatrix {
     relativeAbundanceMatrix = _wCreateMatrix.out.abundanceMatrix
 }
 
+workflow _wCreateRPKMMatrix {
+  take:
+    countColumn
+  main:
+    _wCreateMatrix(countColumn, Channel.value("rpkmMatrix.tsv"))
+  emit:
+    relativeAbundanceMatrix = _wCreateMatrix.out.abundanceMatrix
+}
+
+workflow _wCreateTPMMatrix {
+  take:
+    countColumn
+  main:
+    _wCreateMatrix(countColumn, Channel.value("tpmMatrix.tsv"))
+  emit:
+    relativeAbundanceMatrix = _wCreateMatrix.out.abundanceMatrix
+}
+
 workflow _wCreateMatrix {
    take:
      countColumn
@@ -295,7 +328,7 @@ workflow _wReadMappingBwa {
      // Map ONT data
      samplesONT | combine(ontIndex) | set {ont}
      pMapMinimap2Long(Channel.value(params?.steps.containsKey("readMapping") \
-	&& Channel.value(params?.steps?.readMapping.containsKey("minimap"))), ont)
+	&& params?.steps?.readMapping.containsKey("minimap")), ont)
  
      DO_NOT_ESTIMATE_IDENTITY = "-1"
      pMapBwa.out.alignment | mix(pMapBwa2.out.alignment ) | combine(genomes | map {it -> file(it)} \
@@ -312,15 +345,36 @@ workflow _wReadMappingBwa {
      ALIGNMENT_INDEX = 2
      pCovermGenomeCoverage(Channel.value(params.steps?.readMapping?.find{ it.key == "coverm" }?.value), \
 	Channel.value("AGGREGATED"), \
-	Channel.value([getModulePath(params.modules.readMapping), \
-	"genomeCoverage", params.steps?.readMapping?.coverm?.additionalParams]), \
-	covermBWAInput | mix(covermMinimapInput))
+	Channel.value([params.modules.readMapping, \
+	"genomeCoverage", params.steps?.readMapping?.coverm]), \
+	covermBWAInput)
+
+     pCovermGenomeCoverageONT(Channel.value(params.steps?.readMapping?.find{ it.key == "covermONT" }?.value), \
+	Channel.value("AGGREGATED"), \
+	Channel.value([params.modules.readMapping, \
+	"genomeCoverage", params.steps?.readMapping?.covermONT]), \
+	covermMinimapInput)
 
      pMapBwa2.out.logs | mix(pMapBwa.out.logs) \
-	| mix(pMapMinimap2Long.out.logs) | mix(pCovermGenomeCoverage.out.logs) | pDumpLogs
+	| mix(pMapMinimap2Long.out.logs) \
+	| mix(pCovermGenomeCoverage.out.logs, pCovermGenomeCoverageONT.out.logs) | pDumpLogs
 
-     _wCreateTrimmedMeanMatrix(pCovermGenomeCoverage.out.trimmedMean)
-     _wCreateRelativeAbundanceMatrix(pCovermGenomeCoverage.out.relativeAbundance)
+     pCovermGenomeCoverage.out.trimmedMean \
+	| mix(pCovermGenomeCoverageONT.out.trimmedMean) | set {trimmedMean}
+
+     pCovermGenomeCoverage.out.relativeAbundance \
+	| mix(pCovermGenomeCoverageONT.out.relativeAbundance) | set {relativeAbundance}
+
+     pCovermGenomeCoverage.out.rpkm \
+	| mix(pCovermGenomeCoverageONT.out.rpkm) | set {rpkm}
+
+     pCovermGenomeCoverage.out.tpm \
+	| mix(pCovermGenomeCoverageONT.out.tpm) | set {tpm}
+
+     _wCreateTrimmedMeanMatrix(trimmedMean)
+     _wCreateRelativeAbundanceMatrix(relativeAbundance)
+     _wCreateRPKMMatrix(rpkm)
+     _wCreateTPMMatrix(tpm)
    emit:
      trimmedMeanMatrix = _wCreateTrimmedMeanMatrix.out.trimmedMeanMatrix
      relativeAbundanceMatrix = _wCreateRelativeAbundanceMatrix.out.relativeAbundanceMatrix

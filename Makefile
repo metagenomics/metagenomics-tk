@@ -17,6 +17,10 @@ ifndef ENTRY
 	override ENTRY = "wFullPipeline"
 endif
 
+ifndef JSONSCHEMA_TAG
+        override JSONSCHEMA_TAG = "v4.3.2"
+endif
+
 ifndef LOG_DIR
 	override LOG_DIR = "log"
 endif
@@ -33,10 +37,12 @@ ifdef PRESET
 	override PARAMS_FILE=""
 endif
 
+# Set RESUME to an empty string to disable resuming previous runs (e.g. for parallel database tests).
+RESUME ?= -resume
+
 ifneq (${PARAMS_FILE}, "")
 	override PARAMS_COMMAND =  -params-file ${PARAMS_FILE}
 endif
-
 
 ifndef BRANCH
 	override BRANCH = "dev"
@@ -54,29 +60,12 @@ ifndef VERSION
 	override VERSION = $(shell cat VERSIONS.txt | sort | tail -n 1)
 endif
 
-ifndef MODULE_DB_TEST_EXTRACTED
-	override MODULE_DB_TEST_EXTRACTED = "/vol/spool/peter/plsdb"
-	override MODULE_DB_TEST_MD5SUM = "caa846fbb689deba0e35ef559793b521"
-	override MODULE_DB_TEST_HTTPS = "https://openstack.cebitec.uni-bielefeld.de:8080/databases/plsdb.zip"
-	override MODULE_DB_TEST_PATH = "/vol/spool/peter/plsdb.zip"
-	override MODULE_DB_TEST_S3PATH = "s3://databases/plsdb.zip"
-	override MODULE_DB_TEST_S3_DIRECTORY_PATH = "s3://databases/plsdb/"
-	override MODULE_DB_TEST_S5CMD_COMMAND = " --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "
-	override MODULE_DB_TEST_GENERATED_YML = /vol/spool/peter/meta-omics-toolkit/generated_yamls/
-	override MODULE_DB_TEST_YML = example_params/plasmid.yml
-	override MODULE_DB_TEST_YML_PATH = ".steps.plasmid.PLSDB.database=env(database)"
-	override MODULE_DB_TEST_YML_SCRIPT = "./scripts/test_plasmids.sh" 
-	override MODULE_DB_TEST_GENERATED_YML_DIR = "plasmid_yaml_database_tests"
-	override MODULE_DB_TEST_SKIP_TESTS = ""
-	override MODULE_DB_TEST_REMOVE_DB = "no"
-endif
-
 runDatabaseTest: ## Run database tests
 	bash ./scripts/test_module_db.sh ${MODULE_DB_TEST_EXTRACTED} ${MODULE_DB_TEST_MD5SUM} \
 		${MODULE_DB_TEST_HTTPS} ${MODULE_DB_TEST_PATH} ${MODULE_DB_TEST_S3PATH} ${MODULE_DB_TEST_S3_DIRECTORY_PATH} \
 		${MODULE_DB_TEST_S5CMD_COMMAND} ${MODULE_DB_TEST_GENERATED_YML} \
 		${MODULE_DB_TEST_YML} ${MODULE_DB_TEST_YML_PATH} ${MODULE_DB_TEST_YML_SCRIPT} ${MODULE_DB_TEST_GENERATED_YML_DIR} \
-		${MODULE_DB_TEST_SKIP_TESTS} ${MODULE_DB_TEST_REMOVE_DB}
+		${MODULE_DB_TEST_SKIP_TESTS} ${MODULE_DB_TEST_REMOVE_DB} ${MODULE_DB_TEST_ADDITIONAL_YAML_PARAMS}
 
 .PHONY: list clean test_clean run_small_full_test check changelog python_version_check checkPublisDirMode
 
@@ -87,18 +76,20 @@ clean : ## Removes all files that are produced during runs are not necessary
 	- rm trace.txt*
 	- rm dag.dot*
 
-changelog: ## Creates a new CHANGELOG.md file
+changelog: ## Creates a new CHANGELOG
 	LATEST="$$(git describe --tags $$(git rev-list --tags --max-count=1))"; \
-	docker run -v "$${PWD}":/workdir quay.io/git-chglog/git-chglog:latest "$${LATEST}"
+	docker run -v "$${PWD}":/workdir quay.io/git-chglog/git-chglog:latest "$${LATEST}" 
+
+changelogTag: ## Creates a new CHANGELOG by specifying a tag with the environment variable TAG.
+	docker run -v "$${PWD}":/workdir quay.io/git-chglog/git-chglog:latest "${TAG}"
 
 nextflow: ## Downloads Nextflow binary
-	wget -qO- https://github.com/nextflow-io/nextflow/releases/download/v${VERSION}/nextflow-${VERSION}-all > nextflow
+	wget -qO- https://github.com/nextflow-io/nextflow/releases/download/v${VERSION}/nextflow-${VERSION}-dist > nextflow
 	chmod a+x nextflow
 
-
 check: ## Checks if processes did fail and the current nextflow run returns exit code 1. (Useful in a github actions context)
+	if [ -d "${LOG_DIR}" ]; then echo "${LOG_DIR} does exist.";  else  exit 1; fi ; \
 	bash ./scripts/check_log.sh $$(ls -1 ${LOG_DIR}/trace.* | tail -n 1 ) || (echo "$?"; exit 1)
-
 
 checkPublisDirMode: ## Check if publishDirMode is set in process
 	! (grep -r publishIR modules/ | grep -v "//" | grep -v params.publishDirMode) || echo "publishDirMode must always be set in process publishDir method"
@@ -106,26 +97,35 @@ checkPublisDirMode: ## Check if publishDirMode is set in process
 python_version_check:
 	./scripts/pythonVersionCheck.sh
 
+jsonschema:
+	git clone --depth 1 --branch ${JSONSCHEMA_TAG} https://github.com/sourcemeta/jsonschema.git
+
+jsonBuild: jsonschema ## Build Docker image for jsonschema validation
+	cd jsonschema && docker build -t jsonschema .
+
+jsonValidate: ## Validate clowm json with json schema
+	docker run --interactive --volume "$${PWD}:/workspace" jsonschema lint clowm/nextflow_schema.json > json.err
+
 wiki_venv: python_version_check ## Install virtual environment for wiki
 	python3 -m venv wiki_venv
 	. wiki_venv/bin/activate && pip install -r wiki_scripts/requirements.txt
 
-wiki_build.html: wiki_venv ## Build wiki html
+wiki_publish: wiki_venv ## Publish the local wiki to ghpages
+	# The scripts embedded in the docs point to master. For a release they are copied and pinned to the release tag.
+	rm -rf wiki_snippets && mkdir -p wiki_snippets && cp -r scripts wiki_snippets/scripts
+	find wiki_snippets -name '*.sh' -exec sed -i \
+		-e 's#refs/heads/master#refs/tags/${TOOLKIT_TAG}#g' \
+		-e 's#nextflow run metagenomics/metagenomics-tk#& -r ${TOOLKIT_TAG}#' {} +
 	( \
 		. wiki_venv/bin/activate; \
-		cd wiki_scripts; \
-		mkdocs build; \
-		htmlark site/print_page/index.html -o ../wiki_build.html \
+		WIKI_SNIPPET_BASE=$$(pwd)/wiki_snippets ./wiki_venv/bin/mike deploy --config-file wiki_scripts/mkdocs.yml --push --update-aliases ${TOOLKIT_TAG} latest; \
 	)
-
-publish_wiki_html: wiki_build.html ## Publish wiki html
-	mc cp wiki_build.html dereplication/meta-omics-toolkit/${BRANCH}.html
+	rm -rf wiki_snippets
 	
 dev_wiki: wiki_venv ## Start mkdocs developer session
 	( \
 		. wiki_venv/bin/activate; \
-		cd wiki_scripts; \
-		mkdocs serve; \
+		mkdocs serve --config-file wiki_scripts/mkdocs.yml; \
 	)
 
 build_publish_docker:
@@ -135,7 +135,7 @@ set_secrets: nextflow ## Set secrets for sensitive data access
 	NXF_HOME=$$PWD/.nextflow ./nextflow secrets set ${SECRET_NAME} ${SECRET_VALUE}
 
 run_small_full_test: nextflow ## Prepares input files like downloading bins and reads and executes Nextflow. The default configuration it runs the full pipeline locally.
-	NXF_HOME=$$PWD/.nextflow ./nextflow run main.nf ${OPTIONS} -work-dir ${WORK_DIR} -profile ${PROFILE} -resume -entry ${ENTRY} ${PARAMS_COMMAND} --logDir ${LOG_DIR} ; exit $$?
+	NXF_HOME=$$PWD/.nextflow ./nextflow run main.nf ${OPTIONS} -ansi-log false -work-dir ${WORK_DIR} -profile ${PROFILE} ${RESUME} -entry ${ENTRY} ${PARAMS_COMMAND} --logDir ${LOG_DIR} ; exit $$?
 
 
 help: ## Lists available Makefile commands

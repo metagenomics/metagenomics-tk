@@ -1,5 +1,4 @@
 tempdir: "tmp"
-summary: false
 s3SignIn: true
 output: "output"
 logDir: log
@@ -8,11 +7,12 @@ scratch: "/vol/scratch"
 publishDirMode: "symlink"
 input:
   SRA:
+    skipDB: true 
     pattern:
       ont: ".+[^(_1|_2)].+fastq.gz$"
       illumina: ".+(_1|_2).+fastq.gz$"
     S3:
-      path: test_data/SRA/samples.tsv 
+      sheet: test_data/SRA/samples.tsv 
       bucket: "s3://ftp.era.ebi.ac.uk" 
       prefix: "/vol1/fastq/"
       watch: false
@@ -21,5 +21,7 @@ steps:
     fastp:
       download:
         s5cmdParams: " --retry-count 30 --no-verify-ssl --no-sign-request --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "
-      additionalParams: " "
+      additionalParams:
+        fastp: "  "
+        reportOnly: false
       timeLimit: "AUTO"

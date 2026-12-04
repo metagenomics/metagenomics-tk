@@ -1,22 +1,23 @@
 tempdir: "tmp"
-summary: false
 s3SignIn: true
 input:
   paired:
-    path: "test_data/fullPipeline/reads_split.tsv"
+    sheet: "test_data/fullPipeline/reads_split.tsv"
     watch: false
 output: "output"
 logDir: log
 runid: 1
 logLevel: 1
-databases: "/mnt/databases/"
+databases: "/vol/scratch/databases/"
 scratch: "/vol/scratch"
 publishDirMode: "symlink"
 steps:
   qc:
     fastp:
        # Example params: " --cut_front --cut_tail --detect_adapter_for_pe  "
-       additionalParams: "  "
+       additionalParams:
+         fastp: "  "
+         reportOnly: false
        timeLimit: "AUTO"
   assembly:
     megahit:
@@ -39,14 +40,14 @@ steps:
       minContigLength: 500
       kmerSize: 4
   annotation:
-    mmseqs2:
+    diamond:
       chunkSize: 7000
       kegg:
         additionalParams:
-          search : ' -s 1 --max-seqs 100 --max-accept 50 --alignment-mode 1 --exact-kmer-matching 1 --db-load-mode 3'
+          search: ' --fast --max-target-seqs 150 -e 0.001'
           additionalColumns: ""
         database:
-          extractedDBPath: '/vol/spool/toolkit/kegg-mirror-2021-01_mmseqs/sequenceDB'
+          extractedDBPath: '/vol/spool/toolkit/kegg-mirror-202506.dmnd'
 resources:
   highmemLarge:
     cpus: 28

@@ -1,17 +1,32 @@
 name: Renovate
+
 on:
-  schedule:
-    # The "*" (#42, asterisk) character has special semantics in YAML, so this
-    # string has to be quoted.
-    - cron: '0 11 * * *'
+  workflow_dispatch:
+
 jobs:
   renovate:
     runs-on: ubuntu-latest
+
     steps:
+      - name: Get token
+        id: get_token
+        uses: actions/create-github-app-token@v3
+        with:
+          private-key: ${{ secrets.private_key }}
+          app-id: ${{ secrets.app_id }}
+          owner: ${{ github.repository_owner }}
+          repositories: metagenomics-tk
+          permission-contents: write
+          permission-pull-requests: write
+          permission-metadata: read
+
       - name: Checkout
-        uses: actions/checkout@v2.0.0
+        uses: actions/checkout@v4
+
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@v27.31.10
+        uses: renovatebot/github-action@v46.1.15
         with:
           configurationFile: renovate-config.js
-          token: ${{ secrets.RENOVATE_TOKEN }}
+          token: ${{ steps.get_token.outputs.token }}
+        env:
+          LOG_LEVEL: debug

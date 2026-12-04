@@ -1,5 +1,4 @@
 tempdir: "tmp"
-summary: false
 s3SignIn: true
 output: "output"
 logDir: log
@@ -13,7 +12,7 @@ input:
       ont: ".+(_1).+fastq.gz$"
       illumina: ".+(_1|_2).+fastq.gz$"
     S3:
-      path: test_data/SRA/ONTsamples.tsv
+      sheet: test_data/SRA/ONTsamples.tsv
       bucket: "s3://meta_test" 
       prefix: "/vol1/fastq/"
       watch: false
@@ -21,6 +20,7 @@ steps:
   qcONT:
     porechop:
       additionalParams:
+        chunkSize: 450000
         porechop: ""
         filtlong: " --min_length 1000 --keep_percent 90 "
       download:

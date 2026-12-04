@@ -3,6 +3,8 @@ include { wSaveSettingsList } from '../config/module'
 include { pBowtie2; pMinimap2; pBwa; pBwa2; pGetBinStatistics; \
 	pCovermGenomeCoverage; pCovermContigsCoverage; } from  '../binning/processes'
 
+include { pCovermCount as pCovermCount; pCovermCount as pCovermCountONT; } from './processes'
+
 include { pMashPaste as pMashPasteChunk; \
 	  pMashPaste as pMashPasteFinal; } from  '../dereplication/bottomUpClustering/processes'
 include { pDumpLogs } from '../utils/processes'
@@ -15,12 +17,6 @@ def getOutput(SAMPLE, RUNID, TOOL, filename){
          params.modules.fragmentRecruitment.version.minor + "." +
          params.modules.fragmentRecruitment.version.patch +
          '/' + TOOL + '/' + filename
-}
-
-def getModulePath(module){
-    return module.name + '/' + module.version.major + "." +
-          module.version.minor + "." +
-          module.version.patch
 }
 
 
@@ -36,6 +32,8 @@ process pMashScreen {
 
     container "${params.mash_image}"
 
+    containerOptions (params.apptainer ? "" : Utils.getDockerNetwork())
+
     when params?.steps?.fragmentRecruitment?.mashScreen != null
 
     input:
@@ -46,7 +44,7 @@ process pMashScreen {
     tuple val("${sample}"), file("selected_genomes.tsv"), optional: true, emit: mashScreenFilteredOutput
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
-    shell:
+    script:
     template "mashScreen.sh"
 }
 
@@ -68,12 +66,12 @@ process pGenomeContigMapping {
     tuple val("${sample}"), path("${sample}_genome_contig_mapping.tsv"), emit: mapping
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
-    '''
-    for g in $(ls -1 !{genomes}); do
-       seqkit fx2tab -i -n ${g} | sed "s/^/${g}\t/g" >> !{sample}_genome_contig_mapping.tsv
+    script:
+    """
+    for g in \$(ls -1 ${genomes}); do
+       seqkit fx2tab -i -n \${g} | sed "s/^/\${g}\t/g" >> ${sample}_genome_contig_mapping.tsv
     done
-    '''
+    """
 }
 
 
@@ -98,12 +96,12 @@ process pSaveMatchedGenomes {
     tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.ALL), file(".command.sh"), \
       file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
     output = getOutput("${sample}", params.runid, "matches", "")
-    '''
+    """
     mkdir matches
-    cp !{genomes} matches
-    '''
+    cp ${genomes} matches
+    """
 }
 
 
@@ -163,72 +161,7 @@ workflow wMashScreenList {
      foundGenomesSeperated = _wMashScreen.out.foundGenomesSeperated
      binsStats = _wMashScreen.out.binsStats
      contigCoverage = _wMashScreen.out.contigCoverage
-}
-
-
-process pCovermCount {
-
-    label 'small'
-
-    container "${params.ubuntu_image}"
-
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "coverm", filename) }
-
-    input:
-      tuple val(sample), file(mapping), file(listOfRepresentatives), val(medianQuality)
-
-    output:
-      tuple val("${sample}"), path("${sample}_stats_out/coveredBases.tsv"), emit: mean
-      tuple val("${sample}"), path("${sample}_stats_out/metrics.tsv"), emit: metrics
-      tuple val("${sample}"), path("foundGenomes.tsv"), optional: true, emit: foundGenomes
-      tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
-
-    shell:
-    DO_NOT_ESTIMATE_QUALITY = -1 
-    MEDIAN_QUALITY=Double.parseDouble(medianQuality)
-    percentIdentity = MEDIAN_QUALITY != DO_NOT_ESTIMATE_QUALITY ? \
-	" --min-read-percent-identity "+Utils.getMappingIdentityParam(MEDIAN_QUALITY) : " "
-    '''
-    OUT=!{sample}_stats_out
-    mkdir $OUT
-    readlink -f !{listOfRepresentatives} > list.txt 
-   
-    # Create a mapping between file path basename of the file without ending. (/path/test.1.tsv --> test.1) 
-    paste -d '\t' list.txt  <(cat list.txt  | rev | cut -d '/' -f 1  | cut -d '.' -f 2- | rev) > mapping.tsv
-    
-    # Get covered bases
-    coverm genome -t !{task.cpus} -b !{mapping} \
-         !{params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.coverm}  !{percentIdentity}  \
-        --genome-fasta-list list.txt --methods covered_bases --output-file covTmpContent.tsv \
-
-    # Get length
-    coverm genome -t !{task.cpus} -b !{mapping} --min-covered-fraction 0  \
-        --genome-fasta-list list.txt --methods length --output-file lengthTmpContent.tsv \
-
-    # Join length and covered bases
-    join -t$'\t' -1 1 -2 1 covTmpContent.tsv lengthTmpContent.tsv > covLengthTmpContent.tsv
-
-    # Exchange header ad add covered fraction column
-    sed -i  -e '1 s/^.*$/SAMPLE\tGENOME\tCOVERED_BASES\tLENGTH/' -e "2,$ s/^/!{sample}\t/g" covLengthTmpContent.tsv  \
-                && echo "COVERED_FRACTION" > covLengthTmp.tsv \
-		&& awk '(NR>1){ tmp=($3/($4/100)) ; printf"%0.2f\\n", tmp }' covLengthTmpContent.tsv >> covLengthTmp.tsv \
-                && paste -d$'\t' covLengthTmpContent.tsv covLengthTmp.tsv > $OUT/coveredBases.tsv || true
-
-    # Run other metrics like RPKM, TPM, ...
-    coverm genome  -t !{task.cpus} -b !{mapping} \
-         !{params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.coverm} !{percentIdentity} \
-	--genome-fasta-list list.txt --methods mean trimmed_mean variance length count reads_per_base rpkm tpm \
-	| sed -e '1 s/^.*$/SAMPLE\tGENOME\tMEAN\tTRIMMED_MEAN\tVARIANCE\tLENGTH\tREAD_COUNT\tREADS_PER_BASE\tRPKM\tTPM/' \
-	| sed -e "2,$ s/^/!{sample}\t/g" > $OUT/metrics.tsv || true
-
-    coveredBasesCutoff=!{params.steps?.fragmentRecruitment?.mashScreen?.coveredBasesCutoff}
-    FOUND_GENOMES=foundGenomes.tsv
-    for b in $(awk -v coveredBases=${coveredBasesCutoff} '(NR>1){if ($5 > coveredBases) print $2}' $OUT/coveredBases.tsv); do 
-        file=$(grep -P "\t$b$" mapping.tsv | cut -f 1);
-	echo $(basename $file)  >> ${FOUND_GENOMES} 
-    done
-    '''
-
+     genomeContigMapping = _wMashScreen.out.genomeContigMapping
 }
 
 
@@ -254,7 +187,6 @@ workflow _wRunMash {
      genomes
    main:
      BUFFER_SKETCH = 1000
-     PATH_IDX = 0
 
      pMashSketchGenomeGroup(params?.steps.containsKey("fragmentRecruitment") &&  params?.steps.fragmentRecruitment.containsKey("mashScreen"), \
 	Channel.value(params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.mashSketch), genomes | buffer(size: BUFFER_SKETCH, remainder: true))
@@ -263,10 +195,10 @@ workflow _wRunMash {
      pMashSketchGenomeGroup.out.sketches | flatten | toSortedList | flatten | buffer(size: BUFFER_SKETCH, remainder: true) | set { mashPasteInput }
 
      pMashPasteChunk(params?.steps.containsKey("fragmentRecruitment") &&  params?.steps.fragmentRecruitment.containsKey("mashScreen"), \
-	Channel.value([getModulePath(params.modules.fragmentRecruitment), "mash/paste"]),  mashPasteInput)
+	Channel.value([Utils.getModulePath(params.modules.fragmentRecruitment), "mash/paste"]),  mashPasteInput)
 
      pMashPasteFinal(params?.steps.containsKey("fragmentRecruitment") &&  params?.steps.fragmentRecruitment.containsKey("mashScreen"), \
-	Channel.value([getModulePath(params.modules.fragmentRecruitment), "mash/paste"]),  pMashPasteChunk.out.sketch | collect(flat: false))
+	Channel.value([Utils.getModulePath(params.modules.fragmentRecruitment), "mash/paste"]),  pMashPasteChunk.out.sketch | collect(flat: false))
 
      pMashPasteFinal.out.logs | pDumpLogs
 
@@ -287,7 +219,6 @@ workflow _wRunMapping {
      ontReads
      genomesMap
   main:
-     PATH_IDX = 0
      SAMPLE_IDX = 0
 
      fragmentRecruitmentGenomes = params.tempdir + "/fragmentRecruitmentGenomes"
@@ -320,21 +251,21 @@ workflow _wRunMapping {
 
      pBowtie2(Channel.value(params?.steps.containsKey("fragmentRecruitment")  \
  	&& params.steps?.fragmentRecruitment?.mashScreen?.additionalParams.containsKey("bowtie")), \
-	Channel.value([Utils.getModulePath(params.modules.fragmentRecruitment), \
+	Channel.value([params.modules.fragmentRecruitment, \
         "readMapping/bowtie", params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.bowtie, \
 	params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.samtoolsViewBowtie, \
 	params.steps.containsKey("fragmentRecruitment")]), mapperInput)
 
      pBwa(Channel.value(params?.steps.containsKey("fragmentRecruitment") \
 	&& params.steps?.fragmentRecruitment?.mashScreen?.additionalParams.containsKey("bwa")), \
-	Channel.value([Utils.getModulePath(params.modules.fragmentRecruitment), \
+	Channel.value([params.modules.fragmentRecruitment, \
         "readMapping/bwa", params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.bwa, \
 	params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.samtoolsViewBwa, \
 	params.steps.containsKey("fragmentRecruitment")]), mapperInput)
 
      pBwa2(Channel.value(params?.steps.containsKey("fragmentRecruitment") \
 	&& params.steps?.fragmentRecruitment?.mashScreen?.additionalParams.containsKey("bwa2")), \
-	Channel.value([Utils.getModulePath(params.modules.fragmentRecruitment), \
+	Channel.value([params.modules.fragmentRecruitment, \
         "readMapping/bwa2", params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.bwa2, \
 	params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.samtoolsViewBwa2, \
 	params.steps.containsKey("fragmentRecruitment")]), mapperInput)
@@ -344,7 +275,7 @@ workflow _wRunMapping {
 	| set { minimapInput }
 
      pMinimap2(Channel.value(params?.steps.containsKey("fragmentRecruitment")), \
-	Channel.value([Utils.getModulePath(params.modules.fragmentRecruitment), \
+	Channel.value([params.modules.fragmentRecruitment, \
         "readMapping/minimap",  params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.minimap, \
         params.steps?.fragmentRecruitment?.mashScreen?.additionalParams?.samtoolsViewMinimap, \
 	params.steps.containsKey("fragmentRecruitment")]), minimapInput)
@@ -366,7 +297,6 @@ workflow _wGetStatistics {
     ontMedianQuality
     genomesMap
   main:
-     PATH_IDX = 0
      SAMPLE_IDX = 0
 
      GENOMES_IDX = 1
@@ -393,17 +323,23 @@ workflow _wGetStatistics {
 	| join(ontMedianQuality, by: SAMPLE_IDX) \
         | set { covermMinimapReadsInput }
 
-     covermBowtieReadsInput | mix(covermMinimapReadsInput) | pCovermCount
+     pCovermCount(Channel.value(params?.steps?.fragmentRecruitment?.mashScreen?.additionalParams.find{ it.key == "coverm"}?.value), \
+	covermBowtieReadsInput)
+
+     pCovermCountONT(Channel.value(params?.steps?.fragmentRecruitment?.mashScreen?.additionalParams.find{ it.key == "covermONT"}?.value), \
+	covermMinimapReadsInput)
+
+     pCovermCount.out.foundGenomes | mix(pCovermCountONT.out.foundGenomes) | set { foundGenomes } 
 
      // Found genomes reported by coverm are just file names. These lines join unique file names with file paths. 
-     pCovermCount.out.foundGenomes |  splitCsv(sep: '\t', header: false) \
+     foundGenomes |  splitCsv(sep: '\t', header: false) \
 	| map { genomes -> genomes[GENOMES_IDX] } | flatten | join(genomesMap) | map { genome -> genome[GENOMES_IDX] } \
 	| set { covermFilteredGenomes }
 
      // Get Bin coverage statistics of the alignment
      covermFilteredGenomes | map { genome -> ["EXTERNAL_GENOMES", file(genome).name, genome] } | set { genomesSeperated }
 
-     pCovermCount.out.foundGenomes | splitCsv(sep: '\t', header: false) \
+     foundGenomes | splitCsv(sep: '\t', header: false) \
         | map { genomes -> Utils.flattenTuple(genomes).flatten()} \
 	| combine(genomesMap | map { genome -> genome.reverse() }, by: GENOMES_IDX) \
 	| map { genomes -> [genomes[SAMPLE_2_IDX], genomes[GENOMES_2_IDX]]} \
@@ -428,10 +364,10 @@ workflow _wGetStatistics {
         | join(ontMedianQuality, by: SAMPLE_IDX)
         | set { minimapMappingStatsInput }
 
-     pGetBinStatistics(getModulePath(params.modules.fragmentRecruitment), shortReadMappingStatsInput | mix(minimapMappingStatsInput))
+     pGetBinStatistics(channel.value(params.modules.fragmentRecruitment), shortReadMappingStatsInput | mix(minimapMappingStatsInput))
 
      pCovermContigsCoverage(Channel.value(params?.steps?.fragmentRecruitment.find{ it.key == "contigsCoverage"}?.value), \
-	Channel.value([getModulePath(params.modules.fragmentRecruitment), \
+	Channel.value([params.modules.fragmentRecruitment, \
 	"contigCoverage", params?.steps?.fragmentRecruitment?.contigsCoverage?.additionalParams]), \
 	mappedShortReads | combine(Channel.value(DO_NOT_SET_IDENTITY_AUTOMATICALLY)) \
 	| mix(minimapMappedReads | join(ontMedianQuality, by: SAMPLE_IDX)))
@@ -448,7 +384,7 @@ workflow _wGetStatistics {
      ALIGNMENT_INDEX = 2
      pCovermGenomeCoverage(Channel.value(params?.steps?.fragmentRecruitment.find{ it.key == "genomeCoverage"}?.value), \
         Channel.value(""), \
-	Channel.value([getModulePath(params.modules.fragmentRecruitment), \
+	Channel.value([params.modules.fragmentRecruitment, \
 	"genomeCoverage", params?.steps?.fragmentRecruitment?.genomeCoverage?.additionalParams]), \
 	 minimapMappedReadsCovInput | mix(mappedShortReadsCovInput) \
 	| map { sample -> sample.addAll(ALIGNMENT_INDEX, emptyFile); sample })
@@ -459,6 +395,7 @@ workflow _wGetStatistics {
      foundGenomesPerSample = foundGenomesInGroup 
      foundGenomesSeperated = foundGenomesIDSeperated
      genomesSeperated = genomesSeperated
+     genomeContigMapping = pGenomeContigMapping.out.mapping 
      binsStats = pGetBinStatistics.out.binsStats     
      contigCoverage = pCovermContigsCoverage.out.coverage
 }
@@ -486,7 +423,7 @@ process pUnzipGroup {
   output:
   path("*", type: "file")
 
-  shell:
+  script:
   '''
   for f in input/*; do  
 	cp $f . ; 
@@ -518,12 +455,12 @@ process pMashSketchGenomeGroup {
     output:
     path("*.msh"), emit: sketches
 
-    shell:
-    '''
+    script:
+    """
     for f in * ; do  
-    	mash sketch !{mashSketchParams} $f -o $(basename $f).msh
+    	mash sketch ${mashSketchParams} \$f -o \$(basename \$f).msh
     done
-    '''
+    """
 }
 
 
@@ -534,7 +471,6 @@ workflow _wMashScreen {
      ontReads
      ontMedianQuality
    main:
-     PATH_IDX = 0
      SAMPLE_IDX = 0
      BIN_ID_IDX = 1
      PATH_2_IDX = 2
@@ -584,6 +520,7 @@ workflow _wMashScreen {
     emit:
      foundGenomesPerSample = _wGetStatistics.out.foundGenomesPerSample
      binsStats = binMap
+     genomeContigMapping = _wGetStatistics.out.genomeContigMapping
      contigCoverage = _wGetStatistics.out.contigCoverage
      foundGenomesSeperated = _wGetStatistics.out.foundGenomesSeperated
 }

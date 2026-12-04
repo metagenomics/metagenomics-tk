@@ -1,45 +1,33 @@
-
 name: Test Pull Requests
-
-on:
-  pull_request:
-    branches: [ dev ]
-    paths-ignore:
-       - 'docker/**/VERSION'
-
-  workflow_dispatch:
-
+on: [workflow_dispatch]
 concurrency: 
-  group: ${{ github.head_ref }}
+  group: ${{ github.ref_name }}
   cancel-in-progress: true
-
 env:
-  WORK_DIR: "/vol/spool/${{ github.head_ref }}"
+  WORK_DIR: "/vol/spool/${{ github.ref_name }}"
   PROFILE: "slurm"
-  PR_NUMBER: ${{ github.event.number }}
-  EMGB_KEGG_DB: "/vol/spool/emgb/annotatedgenes2json_db_nr-2023-04-29_kegg-mirror-2022-12" 
+  PR_NUMBER: ${{ github.run_id }}.${{ github.run_attempt }}
+  EMGB_KEGG_DB: "/vol/spool/emgb/annotatedgenes2json_db_kegg-mirror-2025-05" 
+  EMGB_DB_TITLES: "/vol/spool/emgb/uniref90.titles.202506.tsv.gz"
 jobs:
   full_pipeline:
     timeout-minutes: 2500
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
           make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
-      - name: Test if SRA S3 Entrypoint works 
-        run: |
-          NCBI_API_KEY=${{ secrets.NCBI_API_KEY }}  bash ./scripts/test_SRA.sh " -c  test_data/assets/aws.config " "" "${WORK_DIR}" ${PROFILE} || exit 1
-      - name: Test if just the input SRA datasets are reported 
-        run: |
-          bash ./scripts/test_SRA_large.sh "${WORK_DIR}" ${PROFILE} || exit 1
       - name: Test if SRA S3 Input module works 
         run: |
           bash ./scripts/test_fullPipeline.sh   " -c  test_data/assets/aws.config    " \
                ./example_params/fullPipelineSRAQC.yml "${WORK_DIR}" ${PROFILE}  || exit 1
-
+      - name: Test if interleaved fastq input works
+        run: |
+          bash ./scripts/test_fullPipeline.sh   " -c  test_data/assets/aws.config    "   \
+               ./example_params/fullPipelineQC.yml "${WORK_DIR}" ${PROFILE} || exit 1
       - name: Test if SRA S3 Input module works with ONT data
         run: |
           bash ./scripts/test_fullPipeline.sh   " -c  test_data/assets/aws.config    " \
@@ -55,6 +43,7 @@ jobs:
         run: |
           ./bin/emgb.sh --output=output/test1 --runid=1 --binsdir=$(find output/test1/ -name "metabat") \
                         --blastdb=uniref90 \
+                        --titles=${EMGB_DB_TITLES} \
                         --db=${EMGB_KEGG_DB} \
                         --workdir="${WORK_DIR}_wFullPipeline" --name=test1
 
@@ -74,17 +63,49 @@ jobs:
           bash ./scripts/test_fullPipeline.sh " --databases=/vol/scratch/databases/     " \
           example_params/fullPipeline_fraction/fullPipeline_fraction_binning_metabinner.yml \
           "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: Test Full Pipeline run that ends with SemiBin2
+        run: |
+          bash ./scripts/test_fullPipeline.sh " --databases=/vol/scratch/databases/     " \
+          example_params/fullPipeline_fraction/fullPipeline_fraction_binning_semibin2.yml \
+          "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: Test full Pipeline with multi-sample binning option
+        run: |
+          bash ./scripts/test_fullPipeline.sh " --databases=/vol/scratch/databases/     " \
+          example_params/fullPipeline_fraction/fullPipeline_fraction_binning_multi_sample.yml \
+          "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: Test full Pipeline with multi-sample ONT binning option
+        run: |
+          bash ./scripts/test_fullPipeline.sh " --databases=/vol/scratch/databases/     " \
+          example_params/fullPipeline_fraction/fullPipeline_ONT_fraction_binning_multi_sample.yml \
+          "${WORK_DIR}" ${PROFILE} || exit 1
+
+  full_pipeline_euk:
+    timeout-minutes: 2500
+    runs-on: [ self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test Full Pipeline run with eukaryotic sequences
+        run: |
+          bash ./scripts/test_fullPipeline.sh " -c test_data/assets/aws.config " \
+               ./example_params/fullPipeline_eukaryotes.yml "${WORK_DIR}/${{ github.job }}" ${PROFILE}  || exit 1
 
   full_pipeline_ont:
     timeout-minutes: 2500
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
           make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_EMGB_KEGG_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_EMGB_KEGG_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
       - name: Test Full Pipeline ONT Run
         run: |
           VERSION=$(sort VERSIONS.txt | tail -n 1)
@@ -111,18 +132,170 @@ jobs:
            --steps.cooccurrence.beforeProcessScript=/vol/spool/dockerPull.sh " ./example_params/fullPipelineAggregate.yml \
           "${WORK_DIR}" ${PROFILE} || exit 1
 
+      - name: Test aggregate workflow with filtering based on previous test
+        run: |
+          bash ./scripts/test_fullPipelineAggregate.sh \
+          " --output=output   --smetana_image=pbelmann/metabolomics:0.1.0 \
+           --steps.cooccurrence.beforeProcessScript=/vol/spool/dockerPull.sh " ./example_params/fullPipelineAggregateFilter.yml \
+          "${WORK_DIR}" ${PROFILE} || exit 1
+
+
+      - name: Test export workflow based on previous test
+        run: |
+          bash ./scripts/test_fullPipelineExport.sh \
+          " --output=output --input=output --smetana_image=pbelmann/metabolomics:0.1.0 \
+          "" " ./example_params/export.yml \
+          "${WORK_DIR}" ${PROFILE} || exit 1
+
+      - name: Test download titles EMGB database
+        run: |
+           make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/emgb/uniref90.titles.202506.tsv" \
+                           MODULE_DB_TEST_MD5SUM="65437094361e84756e156c54d3a6e56b" MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/uniref90.titles.202506.tsv.gz" \
+                           MODULE_DB_TEST_PATH="/vol/spool/emgb/uniref90.titles.202506.tsv.gz" MODULE_DB_TEST_S3PATH="s3://databases/uniref90.titles.202506.tsv.gz" \
+                           MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/uniref90.titles.202506.tsv" \
+                           MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl  --no-sign-request  --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                           MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/emgbTitles MODULE_DB_TEST_YML=example_params/export.yml \
+                           MODULE_DB_TEST_YML_PATH="'.steps.export.emgb.titles.database=env(database)'" \
+                           MODULE_DB_TEST_YML_SCRIPT="./scripts/test_fullPipelineExport.sh" \
+                           MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/_yaml_database_tests" \
+                           MODULE_DB_TEST_REMOVE_DB="yes" \ MODULE_DB_TEST_SKIP_TESTS="noSkip" \
+                           MODULE_DB_TEST_ADDITIONA_YAML_PARAMS=" --steps.export.emgb.kegg.database.extractedDBPath=/vol/spool/emgb/annotatedgenes2json_db_kegg-mirror-2025-05"
+      - name: Test download kegg EMGB database
+        run: |
+            make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/emgb/annotatedgenes2json_db_kegg-mirror-2025-05" \
+                  MODULE_DB_TEST_MD5SUM="94169a92d453f55553aa7edf4546d00d" \
+                  MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases_internal/annotatedgenes2json_db_kegg-mirror-2025-05.tar.zst" \
+                  MODULE_DB_TEST_PATH="/vol/spool/emgb/annotatedgenes2json_db_kegg-mirror-2025-05.tar.zst" MODULE_DB_TEST_S3PATH="s3://databases_internal/annotatedgenes2json_db_kegg-mirror-2025-05.tar.zst" \
+                  MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/annotatedgenes2json_db_kegg-mirror-2025-05/*" \
+                  MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                  MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/emgbKEGG \
+                  MODULE_DB_TEST_YML=example_params/export.yml \
+                  MODULE_DB_TEST_YML_PATH="'.steps.export.emgb.kegg.database=env(database)'" \
+                  MODULE_DB_TEST_YML_SCRIPT="./scripts/test_fullPipelineExport.sh" \
+                  MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/emgb_kegg_yaml_database_tests" \
+                  MODULE_DB_TEST_SKIP_TESTS="https" \
+                  MODULE_DB_TEST_REMOVE_DB="yes"
 
       - name: Test if SRA S3 Input module works with ONT data
         run: |
           bash ./scripts/test_fullPipeline.sh   " -c  test_data/assets/aws.config     "  \
           ./example_params/fullPipelineSRAQCONT.yml "${WORK_DIR}" ${PROFILE} || exit 1
 
-  mag_attributes:
+
+  qc:
     timeout-minutes: 2500
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+      - name: Run fastp to generate the report only
+        run: |
+          bash ./scripts/test_qc.sh \
+          " --steps.qc.fastp.additionalParams.reportOnly=true " \
+          "" "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: Test long reads chunking using porechop
+        run: |
+          bash ./scripts/test_qcONT.sh \
+          " --steps.qcONT.input=./test_data/qcONT/ontLarge.tsv   " \
+          "" "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: Test ONT QC without NanoPlot
+        run: |
+          bash ./scripts/test_qcONT.sh "" \
+          ./example_params/qcONTNoNanoplot.yml "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: QC Filter DB Test
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/human_filter.db.20231218v2" \
+                               MODULE_DB_TEST_MD5SUM="cc92c0f926656565b1156d66a0db5a3c" MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/human_filter.db.20231218v2.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/human_filter.db.20231218v2.gz" MODULE_DB_TEST_S3PATH="s3://databases/human_filter.db.20231218v2.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/human_filter.db.20231218v2" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl  --no-sign-request  --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/qc MODULE_DB_TEST_YML=example_params/qc.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.qc.filterHuman.database=env(database)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_qc.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/qc_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
+      - name: QC ONT Filter DB Test
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/human_filter.db.20231218v2" \
+                               MODULE_DB_TEST_MD5SUM="cc92c0f926656565b1156d66a0db5a3c" MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/human_filter.db.20231218v2.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/human_filter.db.20231218v2.gz" MODULE_DB_TEST_S3PATH="s3://databases/human_filter.db.20231218v2.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/human_filter.db.20231218v2" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl  --no-sign-request  --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/qcONT MODULE_DB_TEST_YML=example_params/qcONT.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.qcONT.filterHumanONT.database=env(database)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_qcONT.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/qcONT_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
+
+
+  external_SRA:
+    timeout-minutes: 1200
+    runs-on: [ self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test if SRA S3 Entrypoint works 
+        run: |
+          NCBI_API_KEY=${{ secrets.NCBI_API_KEY }}  bash ./scripts/test_SRA.sh " -c  test_data/assets/aws.config " "" "${WORK_DIR}" ${PROFILE} || exit 1
+      - name: Test if just the input SRA datasets are reported 
+        run: |
+          bash ./scripts/test_SRA_large.sh "${WORK_DIR}" ${PROFILE} || exit 1
+
+  test_input_parameters:
+    timeout-minutes: 1200
+    runs-on: [ self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test if CLI input parameters work 
+        run: |
+          bash ./scripts/test_input.sh  " -c  test_data/assets/aws.config \
+                                      --input.SRA.NCBI.id 'SRR5651439' \
+                                      --input.SRA.S3.id 'ERR12263778 SRR29912082' \
+                                      --input.ont.r https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/SRR16328449_qc.fq.gz \
+                                      --input.ont.names 'nano' \
+                                      --input.paired.r1 'https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_1bla.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_1.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_3.fq.gz' \
+                                      --input.paired.r2 'https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read2_1bla.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read2_1.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read2_3.fq.gz' \
+                                      --input.paired.names 'test1 test2 test3' --input.paired.binGroup 'A A B' " ./test_data/input/cliExpected.tsv "${WORK_DIR}" ${PROFILE}  || exit 1
+
+      - name: Test if combination of file and CLI based input works for paired data
+        run: |
+          bash scripts/test_input.sh " -c  test_data/assets/aws.config \
+                                      --input.paired.r1 'https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_1bla.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_1.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_3.fq.gz' \
+                                      --input.paired.r2 'https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read2_1bla.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read2_1.fq.gz https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read2_3.fq.gz' \
+                                      --input.paired.names 'test1 test2 test3' --input.paired.binGroup 'A A B' \
+                                      --input.paired.sheet ./test_data/input/pairedInput.tsv \
+                                      --input.ont.r https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/SRR16328449_qc.fq.gz \
+                                      --input.ont.names 'nano' \
+                                      " ./test_data/input/pairedExpected.tsv "${WORK_DIR}" ${PROFILE}  || exit 1
+
+      - name: Test if combination of file and CLI based input works for SRA S3 data
+        run: |
+          bash scripts/test_input.sh " -c  test_data/assets/aws.config \
+                                      --input.SRA.S3.id 'ERR12263778 SRR29912082' --input.SRA.S3.sheet ./test_data/input/sraS3Input.tsv  \
+                                      --input.SRA.S3.binGroup 'A A' " ./test_data/input/sraS3Expected.tsv "${WORK_DIR}" ${PROFILE}  || exit 1
+
+      - name: Test if combination of CLI based input for interleaved format works as expected
+        run: |
+          bash scripts/test_input.sh " -c  test_data/assets/aws.config \
+                                      --input.paired.r 'https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/meta_test/small/read1_1bla.fq.gz' \
+                                      --input.paired.names 'test1' \
+                                      " ./test_data/input/interleavedExpected.tsv "${WORK_DIR}" ${PROFILE} || exit 1
+
+  mag_attributes_1:
+    timeout-minutes: 2500
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
@@ -156,7 +329,7 @@ jobs:
                                MODULE_DB_TEST_YML=example_params/magAttributes.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.magAttributes.checkm.database=env(database),del(.steps.magAttributes.gtdb,.steps.magAttributes.checkm2,.steps.magAttributes.prokka)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_magAttributes.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/checkm_yaml_database_tests" \
-                               MODULE_DB_TEST_REMOVE_DB="yes"
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
 
       - name: Test Checkm2 runs against different database parameters
         run: |
@@ -170,30 +343,49 @@ jobs:
                                MODULE_DB_TEST_YML=example_params/magAttributes.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.magAttributes.checkm2.database=env(database),del(.steps.magAttributes.gtdb,.steps.magAttributes.checkm,.steps.magAttributes.prokka)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_magAttributes.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/checkm2_yaml_database_tests" \
-                               MODULE_DB_TEST_REMOVE_DB="yes"
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
  
-      
+  mag_attributes_2:
+    timeout-minutes: 2500
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_checkm_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_checkm_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_checkm2_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_checkm2_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_gtdb_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_gtdb_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
       - name: Test GTDB runs against different database parameters
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/gtdbtk_r214_data/release214" \
-                               MODULE_DB_TEST_MD5SUM="390e16b3f7b0c4463eb7a3b2149261d9" \
-                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/gtdbtk_r214_data.tar.gz" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/gtdbtk_r214_data.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases/gtdbtk_r214_data.tar.gz" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/gtdbtk_r214_data/*" \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/gtdbtk_r226_v2_data/release226" \
+                               MODULE_DB_TEST_MD5SUM="0777ea44f9d7d96f9ca6ea43ed016799" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/gtdbtk_r226_v2_data.tar.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/gtdbtk_r226_v2_data.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases/gtdbtk_r226_v2_data.tar.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/gtdbtk_r226_v2_data/*" \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
                                MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/gtdb \
                                MODULE_DB_TEST_YML=example_params/magAttributes.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.magAttributes.gtdb.database=env(database),del(.steps.magAttributes.checkm,.steps.magAttributes.checkm2,.steps.magAttributes.prokka)'" \
-                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_magAttributes.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/gtdb_yaml_database_tests"  \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_magAttributes.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/gtdb_yaml_database_tests"  \
+                               MODULE_DB_TEST_SKIP_TESTS="s3File,s3Directory,https" \
                                MODULE_DB_TEST_REMOVE_DB="yes"
 
+
+
   dereplication:
-    timeout-minutes: 800
+    timeout-minutes: 1200
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Test Dereplication
         run: |
           bash ./scripts/test_dereplication.sh "    " "" "${WORK_DIR}" ${PROFILE} || exit 1
@@ -202,23 +394,146 @@ jobs:
           bash ./scripts/test_dereplication.sh "     " example_params/dereplication_fraction/dereplication.yml \
                                                  "${WORK_DIR}" ${PROFILE}  || exit 1
 
+  quickstart:
+    timeout-minutes: 1200
+    runs-on: [self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy scm to circumvent API rate limit 
+        run: |
+          mkdir nxf_assets
+          NXF_ASSETS=$(echo "NXF_ASSETS=$(pwd)/nxf_assets" | sed 's/\//\\\//g')
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          BRANCH_SED=$(echo $BRANCH | sed 's/\//\\\//g')
+          sed -i "s/master/${BRANCH_SED}/g" scripts/test_quickstart.sh
+          sed -i "s/ nextflow run / nextflow run -r ${BRANCH_SED} /g"  scripts/test_quickstart.sh
+          # Set assets directory for storing the workflow
+          sed -i "s/ nextflow / ${NXF_ASSETS} nextflow /g" scripts/test_quickstart.sh
+          mkdir -p .nextflow
+          cp ~/.nextflow/scm .nextflow
+      - name: Test Quickstart
+        run: |
+          bash ./scripts/test_quickstart.sh || exit 1
+      - name: Cleanup of folders produced by docker 
+        run: |
+          sudo rm -rf databases work
+
+
+  quickstart_apptainer:
+    timeout-minutes: 1200
+    runs-on: [self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy scm to circumvent API rate limit 
+        run: |
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          BRANCH_SED=$(echo $BRANCH | sed 's/\//\\\//g')
+          sed -i "s/master/${BRANCH_SED}/g" scripts/test_quickstart*.sh
+          sed -i "s/ nextflow run / nextflow run -r ${BRANCH_SED} /g"  scripts/test_quickstart*.sh
+          mkdir -p .nextflow
+          cp ~/.nextflow/scm .nextflow
+      - name: Test Quickstart with Apptainer enabled
+        run: |
+          bash ./scripts/test_quickstart_apptainer.sh || exit 1
+
+  tutorial1:
+    timeout-minutes: 1200
+    runs-on: [self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy scm to circumvent API rate limit 
+        run: |
+          # Create assets directory for storing the downloaded workflow
+          mkdir nxf_assets
+          NXF_ASSETS=$(echo "NXF_ASSETS=$(pwd)/nxf_assets" | sed 's/\//\\\//g')
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          BRANCH_SED=$(echo $BRANCH | sed 's/\//\\\//g')
+          # Replace all references of the master branch to the current branch
+          sed -i "s/master/${BRANCH_SED}/g"  scripts/tutorials/tutorial1/*.sh
+          # Set correct branch when testing the Toolkit
+          sed -i "s/ nextflow run / nextflow run -r ${BRANCH_SED} /g" scripts/tutorials/tutorial1/*.sh
+          # Delete line with cd 
+          sed -i '/mgcourse/d' scripts/tutorials/tutorial1/*.sh
+          # Remove the database directory set to mgcourse
+          sed -i '/databases/d' scripts/tutorials/tutorial1/*.sh
+          # Set assets directory for storing the workflow
+          sed -i "s/ nextflow / ${NXF_ASSETS} nextflow /g" scripts/tutorials/tutorial1/*.sh
+          mkdir -p .nextflow
+          cp ~/.nextflow/scm .nextflow
+      - name: Test Quality Control
+        run: |
+          bash ./scripts/tutorials/tutorial1/test_qc.sh || exit 1
+      - name: Test Assembly
+        run: |
+          bash ./scripts/tutorials/tutorial1/test_assembly.sh || exit 1
+      - name: Test Binning
+        run: |
+          bash ./scripts/tutorials/tutorial1/test_binning.sh || exit 1
+      - name: Test Binning Evaluation
+        run: |
+          bash ./scripts/tutorials/tutorial1/test_bin_quality.sh || exit 1
+      - name: Test Classification 
+        run: |
+          bash ./scripts/tutorials/tutorial1/test_classification.sh || exit 1
+      - name: Test Annotation 
+        run: |
+          bash ./scripts/tutorials/tutorial1/test_annotation.sh || exit 1
+      - name: Cleanup of folders produced by docker 
+        run: |
+          sudo rm -rf databases work
+
+  gettingStarted:
+    timeout-minutes: 1200
+    runs-on: [ self-hosted, slurm]
+    needs: [codePolicy]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy scm to circumvent API rate limit 
+        run: |
+          # Create assets directory for storing the downloaded workflow
+          mkdir nxf_assets
+          NXF_ASSETS=$(echo "NXF_ASSETS=$(pwd)/nxf_assets" | sed 's/\//\\\//g')
+
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          BRANCH_SED=$(echo $BRANCH | sed 's/\//\\\//g')
+          sed -i "s/master/${BRANCH_SED}/g" scripts/gettingStarted/test_gettingStarted_*.sh
+          sed -i "s/ nextflow run / nextflow run -r ${BRANCH_SED} /g" scripts/gettingStarted/test_gettingStarted_*.sh
+          # Set assets directory for storing the workflow
+          sed -i "s/ nextflow / ${NXF_ASSETS} nextflow /g" scripts/gettingStarted/test_gettingStarted_*.sh
+          mkdir -p .nextflow
+          cp ~/.nextflow/scm .nextflow
+      - name: Test Getting Started Part 1 
+        run: |
+          bash scripts/gettingStarted/test_gettingStarted_part1.sh || exit 1
+      - name: Test Getting Started Part 2 
+        run: |
+          bash scripts/gettingStarted/test_gettingStarted_part2.sh || exit 1
+      - name: Test Getting Started Part 3 
+        run: |
+          bash scripts/gettingStarted/test_gettingStarted_part3.sh || exit 1
+      - name: Test Getting Started Aggregation Part 
+        run: |
+          bash scripts/gettingStarted/test_gettingStarted_aggregation.sh || exit 1
 
   readmapping:
-    timeout-minutes: 800
+    timeout-minutes: 1200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Test Read Mapping
         run: |
           bash ./scripts/test_readMapping.sh "    " "" "${WORK_DIR}" ${PROFILE}  || exit 1
 
   assembly:
-    timeout-minutes: 800
+    timeout-minutes: 1200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Test Megahit Assembly
         run: |
           bash ./scripts/test_assembly.sh "    " "" "${WORK_DIR}" ${PROFILE}  || exit 1
@@ -227,45 +542,90 @@ jobs:
         run: |
           bash ./scripts/test_assembly.sh "    " example_params/assemblyMetaspades.yml "${WORK_DIR}" ${PROFILE}  || exit 1
 
-      - name: Test Metaflye Assembly
+      - name: Test MetaMDBG Assembly
         run: |
           bash ./scripts/test_assemblyONT.sh "    " example_params/assemblyONT.yml "${WORK_DIR}" ${PROFILE}  || exit 1
+          
+      - name: Test metaFlye Assembly
+        run: |
+          bash ./scripts/test_assemblyONT.sh "    " example_params/assemblyONTmetaFlye.yml "${WORK_DIR}" ${PROFILE}  || exit 1
 
-  cooccurrence:
-    timeout-minutes: 800
+  binning:
+    timeout-minutes: 1200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+      - name: Prepare Shell Scripts 
+        run: |
+          # Create assets directory for storing the downloaded workflow
+          mkdir nxf_assets
+          NXF_ASSETS=$(echo "NXF_ASSETS=$(pwd)/nxf_assets" | sed 's/\//\\\//g')
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          BRANCH_SED=$(echo $BRANCH | sed 's/\//\\\//g')
+          # Replace all references of the master branch to the current branch
+          sed -i "s/master/${BRANCH_SED}/g"  scripts/modules/binning/*.sh
+          # Set correct branch when testing the Toolkit
+          sed -i "s/ nextflow run / nextflow run -r ${BRANCH_SED} /g" scripts/modules/binning/*.sh
+          # Set assets directory for storing the workflow
+          sed -i "s/ nextflow / ${NXF_ASSETS} nextflow /g" scripts/modules/binning/*.sh
+          # Set slurm executor 
+          sed -i "s/ standard / slurm /g" scripts/modules/binning/*.sh
+          # Copy scm file
+          mkdir -p .nextflow
+          cp ~/.nextflow/scm .nextflow
+      - name: Test Metabat Binning 
+        run: |
+          bash ./scripts/modules/binning/test_binning.sh || exit 1
+      - name: Test Quickbin Binning 
+        run: |
+          bash ./scripts/modules/binning/test_binning_quickbin.sh || exit 1
+      - name: Test Binning based on ONT data
+        run: |
+          bash ./scripts/modules/binning/test_binningONT.sh || exit 1
+      - name: Test Multi Binning
+        run: |
+          bash ./scripts/modules/binning/test_multiBinning.sh || exit 1
+      - name: Test Multi Binning Long Reads
+        run: |
+          bash ./scripts/modules/binning/test_multiBinningONT.sh || exit 1
+
+
+  cooccurrence:
+    timeout-minutes: 1200
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
       - name: Test cooccurrence graph building
         run: |
-          bash ./scripts/test_cooccurrence.sh "" "" "${WORK_DIR}/${{ github.head_ref }}" ${PROFILE}  || exit 1
+          bash ./scripts/test_cooccurrence.sh "" "" "${WORK_DIR}/${{ github.ref_name }}" ${PROFILE}  || exit 1
       - name: Test cooccurrence graph building with edge analysis
         run: |
           bash ./scripts/test_cooccurrence.sh " --smetana_image=pbelmann/metabolomics:0.1.0 --steps.cooccurrence.beforeProcessScript=/vol/spool/dockerPull.sh " \
                  ./example_params/cooccurrenceMetabolom.yml "${WORK_DIR}" ${PROFILE}  || exit 1
 
   cplex_docker:
-    timeout-minutes: 800
+    timeout-minutes: 1200
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Test if cplex docker container can be build
         run: |
           cp /vol/spool/cos_installer-test.bin cplex/docker/ \
                 && cd cplex/docker \
-                && docker build --no-cache -t cplextest:${PR_NUMBER} .
+                && docker build --network=host --no-cache -t cplextest:${PR_NUMBER} .
       - name: Cleanup image
         if: always()
         run: |
           docker images --format "{{.Repository}}:{{.Tag}}" | grep cplextest:${PR_NUMBER} | xargs -I {} docker rmi {}
 
   fragment_recruitment:
-    timeout-minutes: 800
+    timeout-minutes: 1200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Test Fragment Recruitment via Mash Screen with BWA
         run: |
           bash ./scripts/test_fragmentRecruitment.sh "     " "example_params/fragmentRecruitmentMashScreen.yml" "${WORK_DIR}" ${PROFILE}  || exit 1
@@ -280,7 +640,7 @@ jobs:
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_kegg_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
@@ -288,16 +648,104 @@ jobs:
       - name: Test Annotation
         run: |
           bash ./scripts/test_annotation.sh \
-            "     --steps.annotation.mmseqs.kegg.database.extractedDBPath=/vol/spool/toolkit/kegg-mirror-2021-01_mmseqs/sequenceDB \
-             --steps.annotation.keggFromBlast.database.extractedDBPath=/vol/spool/toolkit/kegg_2021-01/ --databases=/vol/scratch/databases/ " "" \
+            "     --steps.annotation.mmseqs.kegg.database.extractedDBPath=/vol/spool/toolkit/kegg-mirror-202506_mmseqs/keggDB \
+             --steps.annotation.keggFromBlast.database.extractedDBPath=/vol/spool/toolkit/kegg-links-mirror-202506/ --databases=/vol/scratch/databases/ " "" \
             "${WORK_DIR}" ${PROFILE}  || exit 1
+
+  annotation_diamond:
+    timeout-minutes: 2200
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test Annotation with DIAMOND
+        run: |
+          bash ./scripts/test_annotation.sh "--databases=/vol/scratch/databases/" \
+            "example_params/annotation_diamond.yml" "${WORK_DIR}" ${PROFILE}  || exit 1
+
+  annotation_diamond_database_tests:
+    timeout-minutes: 2200
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_uniref90_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_uniref90_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_kegg_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_kegg_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test DIAMOND UniRef90 against different database configurations
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/uniref90_20250604.dmnd" \
+                               MODULE_DB_TEST_MD5SUM="c97d5a75011f98a11751703932085354" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/uniref90_20250604.dmnd.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/uniref90_20250604.dmnd.gz" MODULE_DB_TEST_S3PATH="s3://databases/uniref90_20250604.dmnd.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/uniref90_20250604.dmnd*" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
+                               MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/diamond_uniref90 \
+                               MODULE_DB_TEST_YML=example_params/annotation_diamond.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.diamond.uniref90.database=env(database),del(.steps.annotation.diamond.bacmet)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/diamond_uniref90_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="" \
+                               MODULE_DB_TEST_REMOVE_DB="yes"
+      - name: Test DIAMOND KEGG against different database configurations
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/kegg-mirror-202506.dmnd" \
+                               MODULE_DB_TEST_MD5SUM="7b2366b831730069d0f43f8df237e65e" \
+                               MODULE_DB_TEST_HTTPS="none" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/kegg-mirror-202506.dmnd.gz" MODULE_DB_TEST_S3PATH="s3://databases_internal/kegg-mirror-202506.dmnd.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/kegg-mirror-202506.dmnd*" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
+                               MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/diamond_kegg \
+                               MODULE_DB_TEST_YML=example_params/annotation_diamond.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.diamond.kegg.database=env(database),del(.steps.annotation.diamond.bacmet)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/diamond_kegg_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="https" \
+                               MODULE_DB_TEST_REMOVE_DB="yes" \
+                               MODULE_DB_TEST_ADDITIONAL_YAML_PARAMS="--steps.annotation.keggFromBlast.database.extractedDBPath=/vol/spool/toolkit/kegg-links-mirror-202506/"
+
+  annotation_metabuli_database_tests:
+    timeout-minutes: 2200
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_TAX_gtdb_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_TAX_gtdb_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test Metabuli against different database configurations
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/gtdb+human+virus" \
+                               MODULE_DB_TEST_MD5SUM="7b76a4b3de759795a0cab37c5a49449f" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/metabuli_gtdb226.tar.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/metabuli_gtdb226.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases/metabuli_gtdb226.tar.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/gtdb+human+virus/*" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
+                               MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/metabuli \
+                               MODULE_DB_TEST_YML=example_params/annotation_diamond.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.metabuli.gtdb.database=env(database),del(.steps.annotation.diamond)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/metabuli_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="" \
+                               MODULE_DB_TEST_REMOVE_DB="yes"
 
   annotation_database_tests_part_1:
     timeout-minutes: 2200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
@@ -309,43 +757,42 @@ jobs:
 
       - name: Test rgi against different database configurations
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/card_20221209/card.json" \
-                               MODULE_DB_TEST_MD5SUM="d7e627221a1d4584d1c1795cda774cdb" \
-                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/card_20221209.tar.bz2" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/card_20221209.tar.bz2" MODULE_DB_TEST_S3PATH="s3://databases/card_20221209.tar.bz2" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/card_20221209/*" \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/card_broadstreet-v4.0.1/card.json" \
+                               MODULE_DB_TEST_MD5SUM="2396eaf95f2d35c58c135f7db2211dbb" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/card_broadstreet-v4.0.1.tar.bz2" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/card_broadstreet-v4.0.1.tar.bz2" MODULE_DB_TEST_S3PATH="s3://databases/card_broadstreet-v4.0.1.tar.bz2" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/card_broadstreet-v4.0.1/*" \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
                                MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/rgi \
                                MODULE_DB_TEST_YML=example_params/annotation.yml \
-                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.rgi.database=env(database),del(.steps.annotation.mmseqs2,.steps.annotation.keggFromBlast)'" \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.rgi.database=env(database),del(.steps.annotation.mmseqs2,.steps.annotation.keggFromBlast,.steps.annotation.metaeuk)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/rgi_yaml_database_tests" \
                                MODULE_DB_TEST_SKIP_TESTS="https" \
                                MODULE_DB_TEST_REMOVE_DB="yes"
 
       - name: Test keggFromBlast against different database configurations
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/kegg_2021-01" \
-                               MODULE_DB_TEST_MD5SUM="69538151ecf4128f4cb1e0ac21ff55b3" \
-                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases_internal/kegg-links-mirror-2021-01.tar.gz" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/kegg.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases_internal/kegg-links-mirror-2021-01.tar.gz" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/kegg-links-mirror-2021-01/*"  \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/kegg-links-mirror-202506" \
+                               MODULE_DB_TEST_MD5SUM="6560d775534694db64effc0aba3c702a" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases_internal/kegg-links-mirror-202506.tar.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/kegg-links-mirror-202506.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases_internal/kegg-links-mirror-202506.tar.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/kegg-links-mirror-202506/*"  \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
                                MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/kegg \
                                MODULE_DB_TEST_YML=example_params/annotation.yml \
-                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.keggFromBlast.database=env(database),del(.steps.annotation.rgi)'" \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.keggFromBlast.database=env(database),del(.steps.annotation.rgi,.steps.annotation.metaeuk)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/kegg_yaml_database_tests" \
                                MODULE_DB_TEST_SKIP_TESTS="https" \
                                MODULE_DB_TEST_REMOVE_DB="yes"
-
 
   annotation_database_tests_part_2:
     timeout-minutes: 2200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_kegg_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
@@ -354,27 +801,120 @@ jobs:
           make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
       - name: Test mmseqs2 against different database configurations
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/kegg-mirror-2021-01_mmseqs/sequenceDB" \
-                               MODULE_DB_TEST_MD5SUM="0d20db97b3e7ee6571ca1fd5ad3a87f1" \
-                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases_internal/kegg-mirror-2021-01_mmseqs.tar.zst" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/kegg-mirror-2021-01_mmseqs.tar.zst" MODULE_DB_TEST_S3PATH="s3://databases_internal/kegg-mirror-2021-01_mmseqs.tar.zst" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/kegg-mirror-2021-01_mmseqs/*" \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/kegg-mirror-202506_mmseqs/keggDB" \
+                               MODULE_DB_TEST_MD5SUM="85f7eee2bf93909657cc875f07ec969b" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases_internal/kegg-mirror-202506_mmseqs.tar.zst" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/kegg-mirror-202506_mmseqs.tar.zst" MODULE_DB_TEST_S3PATH="s3://databases_internal/kegg-mirror-202506_mmseqs.tar.zst" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/kegg-mirror-202506_mmseqs/*" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
+                               MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/mmseqs2 \
+                               MODULE_DB_TEST_YML=example_params/annotation.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.mmseqs2.kegg.database=env(database),del(.steps.annotation.rgi,.steps.annotation.keggFromBlast,.steps.annotation.metaeuk)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/mmseqs2_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="s3File,s3Directory,https" \
+                               MODULE_DB_TEST_REMOVE_DB="yes"
+
+
+  annotation_database_tests_part_3:
+    timeout-minutes: 2200
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_kegg_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_kegg_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test mmseqs2 against different database configurations
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/uniref90_20250604_mmseqs/seqTaxDB" \
+                               MODULE_DB_TEST_MD5SUM="6889d75f437857a07b23c6150cd938bf" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/uniref90_20250604_mmseqs.tar.zst" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/uniref90_20250604_mmseqs.tar.zst" MODULE_DB_TEST_S3PATH="s3://databases/uniref90_20250604_mmseqs.tar.zst" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/uniref90_20250604_mmseqs/*" \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
                                MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/mmseqs2 \
                                MODULE_DB_TEST_YML=example_params/annotation.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.annotation.mmseqs2.kegg.database=env(database),del(.steps.annotation.rgi,.steps.annotation.keggFromBlast)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" \
-                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/mmseqs2_yaml_database_tests" \
-                               MODULE_DB_TEST_SKIP_TESTS="https" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/metaeuk_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="" \
                                MODULE_DB_TEST_REMOVE_DB="yes"
+
+
+  external_S3_annotation_database:
+    timeout-minutes: 2200
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_kegg_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_kegg_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+      - name: Test mmseqs2 against different database configurations
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/kegg-mirror-202506_mmseqs/keggDB" \
+                               MODULE_DB_TEST_MD5SUM="85f7eee2bf93909657cc875f07ec969b" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases_internal/kegg-mirror-202506_mmseqs.tar.zst" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/kegg-mirror-202506_mmseqs.tar.zst" MODULE_DB_TEST_S3PATH="s3://databases_internal/kegg-mirror-202506_mmseqs.tar.zst" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases_internal/kegg-mirror-202506_mmseqs/*" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
+                               MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/mmseqs2 \
+                               MODULE_DB_TEST_YML=example_params/annotation.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.annotation.mmseqs2.kegg.database=env(database),del(.steps.annotation.rgi,.steps.annotation.keggFromBlast,.steps.annotation.metaeuk)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_annotation.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/mmseqs2_yaml_database_tests" \
+                               MODULE_DB_TEST_SKIP_TESTS="extracted,https,compressed" \
+                               MODULE_DB_TEST_REMOVE_DB="yes"
+
+
+  external_gtdb_S3_mag_attributes:
+    timeout-minutes: 2500
+    needs: [codePolicy]
+    runs-on: [ self-hosted, slurm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Secrets
+        run: |
+          make set_secrets SECRET_NAME=S3_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+          make set_secrets SECRET_NAME=S3_gtdb_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
+          make set_secrets SECRET_NAME=S3_gtdb_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
+
+      - name: Test GTDB runs against different database parameters
+        run: |
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/gtdbtk_r226_v2_data/release226" \
+                               MODULE_DB_TEST_MD5SUM="0777ea44f9d7d96f9ca6ea43ed016799" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/gtdbtk_r226_v2_data.tar.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/gtdbtk_r226_v2_data.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases/gtdbtk_r226_v2_data.tar.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/gtdbtk_r226_v2_data/*" \
+                               MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
+                               MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
+                               MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/gtdb \
+                               MODULE_DB_TEST_YML=example_params/magAttributes.yml \
+                               MODULE_DB_TEST_YML_PATH="'.steps.magAttributes.gtdb.database=env(database),del(.steps.magAttributes.checkm,.steps.magAttributes.checkm2,.steps.magAttributes.prokka)'" \
+                               MODULE_DB_TEST_YML_SCRIPT="./scripts/test_magAttributes.sh" \
+                               MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/gtdb_yaml_database_tests"  \
+                               MODULE_DB_TEST_SKIP_TESTS="extracted,https,compressed" \
+                               MODULE_DB_TEST_REMOVE_DB="yes"
+
+
 
   metabolomics:
     timeout-minutes: 700
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Metabolomics
         run: |
           bash ./scripts/test_metabolomics.sh "   -c  test_data/assets/aws.config     \
@@ -383,11 +923,11 @@ jobs:
                                                --smetana_image=pbelmann/metabolomics:0.1.0   " \
                                                "" "${WORK_DIR}" "slurm"
   plasmid:
-    timeout-minutes: 800
+    timeout-minutes: 1200
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Set Secrets
         run: |
           make set_secrets SECRET_NAME=S3_PLSDB_ACCESS SECRET_VALUE=${{ secrets.S3_ACCESS }}
@@ -400,34 +940,34 @@ jobs:
           make set_secrets SECRET_NAME=S3_MobTyper_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
       - name: Plasmid Test
         run: |
-          bash ./scripts/test_plasmids.sh " --databases=/vol/scratch/databases/     " "" "${WORK_DIR}/${{ github.head_ref }}" ${PROFILE}  || exit 1
+          bash ./scripts/test_plasmids.sh " --databases=/vol/scratch/databases/     " "" "${WORK_DIR}/${{ github.ref_name }}" ${PROFILE}  || exit 1
       - name: Plasmids Database Test
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/plasmids_plsdb_20220929" \
-                               MODULE_DB_TEST_MD5SUM="13c1078e6cd6a46e3f508c24ca07cc18" \
-                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/plasmids_plsdb_20220929.tar.bz2" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/plasmids_plsdb_20220929.tar.bz2" \
-                               MODULE_DB_TEST_S3PATH="s3://databases/plasmids_plsdb_20220929.tar.bz2" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/plasmids_plsdb_20220929/*" \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/plasmids_plsdb_20250618" \
+                               MODULE_DB_TEST_MD5SUM="c860e17ce5c0e87d7f21e57fbecdca91" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/plasmids_plsdb_20250618.tar.bz2" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/plasmids_plsdb_20250618.tar.bz2" \
+                               MODULE_DB_TEST_S3PATH="s3://databases/plasmids_plsdb_20250618.tar.bz2" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/plasmids_plsdb_20250618/*" \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials \
                                MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/plasmids \
                                MODULE_DB_TEST_YML=example_params/plasmid.yml MODULE_DB_TEST_YML_PATH="'.steps.plasmid.PLSDB.database=env(database),del(.steps.plasmid.Platon,.steps.plasmid.ViralVerifyPlasmid,.steps.plasmid.MobTyper)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_plasmids.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/plasmid_yaml_database_tests" \
-                               MODULE_DB_TEST_REMOVE_DB="yes"
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
 
       - name: ViralVerify Plasmid Test
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/pfam-A_35.0.hmm" \
-                               MODULE_DB_TEST_MD5SUM="c80b75bd48ec41760bbca19c70616e36" MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/pfam-A_35.0.hmm.gz" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/pfam-A_35.0.hmm.gz" MODULE_DB_TEST_S3PATH="s3://databases/pfam-A_35.0.hmm.gz" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/pfam-A_35.*.hmm" \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/Pfam-A_37.4.hmm" \
+                               MODULE_DB_TEST_MD5SUM="9ca99e4396bb7c123e884057e91eff8d" MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/Pfam-A_37.4.hmm.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/Pfam-A_37.4.hmm.gz" MODULE_DB_TEST_S3PATH="s3://databases/Pfam-A_37.4.hmm.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/Pfam-A_37.4.hmm" \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl  --no-sign-request  --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/plasmids MODULE_DB_TEST_YML=example_params/plasmid.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.plasmid.ViralVerifyPlasmid.database=env(database),del(.steps.plasmid.Platon,.steps.plasmid.PlasClass,.steps.plasmid.MobTyper,.steps.plasmid.PLSDB)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_plasmids.sh" \
                                MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/plasmid_yaml_database_tests" \
-                               MODULE_DB_TEST_REMOVE_DB="yes"
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip"  MODULE_DB_TEST_REMOVE_DB="yes"
 
       - name: Platon Test
         run: |
@@ -440,32 +980,32 @@ jobs:
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/plasmids MODULE_DB_TEST_YML=example_params/plasmid.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.plasmid.Platon.database=env(database),del(.steps.plasmid.ViralVerifyPlasmid,.steps.plasmid.PlasClass,.steps.plasmid.MobTyper,.steps.plasmid.PLSDB)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_plasmids.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/plasmid_yaml_database_tests" \
-                               MODULE_DB_TEST_REMOVE_DB="yes"
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
 
       - name: MobTyper Test
         run: |
-          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/mob_20220929" \
-                               MODULE_DB_TEST_MD5SUM="21fcaf9c3754a985d1d6875939d71e28" \
-                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/mob_20220929.gz" \
-                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/mob_20220929.gz" MODULE_DB_TEST_S3PATH="s3://databases/mob_20220929.gz" \
-                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/mob_20220929/*" \
+          make runDatabaseTest MODULE_DB_TEST_EXTRACTED="/vol/spool/toolkit/mob_20250620" \
+                               MODULE_DB_TEST_MD5SUM="d73fce2d4fc03ca8466b8b1baf1e5634" \
+                               MODULE_DB_TEST_HTTPS="https://openstack.cebitec.uni-bielefeld.de:8080/databases/mob_20250620.tar.gz" \
+                               MODULE_DB_TEST_PATH="/vol/spool/toolkit/mob_20250620.tar.gz" MODULE_DB_TEST_S3PATH="s3://databases/mob_20250620.tar.gz" \
+                               MODULE_DB_TEST_S3_DIRECTORY_PATH="s3://databases/mob_20250620/*" \
                                MODULE_DB_TEST_S5CMD_COMMAND='" --retry-count 30 --no-verify-ssl  --no-sign-request  --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080 "' \
                                MODULE_DB_TEST_CREDENTIALS=/vol/spool/credentials MODULE_DB_TEST_GENERATED_YML=${WORK_DIR}/generated_yamls/plasmids MODULE_DB_TEST_YML=example_params/plasmid.yml \
                                MODULE_DB_TEST_YML_PATH="'.steps.plasmid.MobTyper.database=env(database),del(.steps.plasmid.ViralVerifyPlasmid,.steps.plasmid.PlasClass,.steps.plasmid.Platon,.steps.plasmid.PLSDB)'" \
                                MODULE_DB_TEST_YML_SCRIPT="./scripts/test_plasmids.sh" MODULE_DB_TEST_GENERATED_YML_DIR="${WORK_DIR}/plasmid_yaml_database_tests" \
-                               MODULE_DB_TEST_REMOVE_DB="yes"
+                               MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
 
   settings:
     timeout-minutes: 2500
     runs-on: [ self-hosted, slurm]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Test whether settings in easy mode can be updated
         run: |
           VERSION=$(sort VERSIONS.txt | tail -n 1)
           OUTPUT=outputEasy
           bash ./scripts/test_settings.sh \
-          " --preset --scratch /vol/scratch --input.paired.path test_data/fullPipeline/reads_split.tsv --highmemLarge=28,2000 --s3SignIn false  --databases=/vol/scratch/databases/ --output=${OUTPUT} " \
+          " --preset --template default/fullPipeline_illumina_nanpore.yml --scratch /vol/scratch --input.paired.sheet test_data/fullPipeline/reads_split.tsv --highmemLarge=28,2000 --s3SignIn false  --databases=/vol/scratch/databases/ --output=${OUTPUT} " \
           "   " "${WORK_DIR}" ${PROFILE} ${VERSION} "preset" || exit 1
           bash ./scripts/check_parameter.sh ${OUTPUT} || exit 1
       - name: Test whether settings in default mode can be updated
@@ -473,19 +1013,32 @@ jobs:
           VERSION=$(sort VERSIONS.txt | tail -n 1)
           OUTPUT=outputDefault
           bash ./scripts/test_settings.sh \
-          "  --scratch /vol/scratch  --resources.highmemLarge.memory=2000 --s3SignIn false  --databases=/vol/scratch/databases/ --output=${OUTPUT}  " \
+          "  --scratch /vol/scratch --template default/fullPipeline_illumina_nanpore.yml --resources.highmemLarge.memory=2000 --s3SignIn false  --databases=/vol/scratch/databases/ --output=${OUTPUT}  " \
           "" "${WORK_DIR}" ${PROFILE} ${VERSION} "" || exit 1
           bash ./scripts/check_parameter.sh ${OUTPUT} || exit 1
-
-
 
   codePolicy:
     runs-on: [ self-hosted, slurm]
     needs: [settings]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+        with:
+          repository: sourcemeta/jsonschema  
+          path: schema
+          ref: c45cdf741f0cf61c4e84f5af873edd5e07c23fbb 
+      - name: Build jsonschema container for testing
+        working-directory: ./schema 
+        run: |
+          docker build --network=host -t jsonschema:latest .
+      - uses: actions/checkout@v4
+        with:
+          path: toolkit
       - name: Checks if every process defines a publishDirMode
+        working-directory: ./toolkit
         run: |
           make checkPublisDirMode || exit 1 
-
-
+      - name: Check the clowm json against json schema
+        working-directory: ./toolkit
+        run: |
+          make jsonValidate
+          trap 'if [[ $? == 1 ]]; then echo "Errors in clowm json found"; cat json.err; exit 1; fi' EXIT

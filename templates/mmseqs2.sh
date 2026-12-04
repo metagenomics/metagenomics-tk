@@ -1,4 +1,3 @@
-mkdir -p !{params.polished.databases}
 # if no local database is referenced, start the download part
 if [ -z "!{EXTRACTED_DB}" ] 
 then
@@ -20,7 +19,7 @@ then
     # If a database is present at the given path, checksums are compared. If they are identical, the download will be omitted.  
     flock ${LOCK_FILE} concurrentDownload.sh --output=${DATABASE}/!{dbType} \
             --link=!{DOWNLOAD_LINK} \
-            --httpsCommand="wget -qO- !{DOWNLOAD_LINK} | zstd -T!{task.cpus} -d -c | tar -xv " \
+            --httpsCommand="wgetStatic --no-check-certificate -qO- !{DOWNLOAD_LINK} | zstd -T!{task.cpus} -d -c | tar -xv " \
             --s3FileCommand="s5cmd !{S5CMD_PARAMS} cat --concurrency !{task.cpus} !{DOWNLOAD_LINK} | zstd -T!{task.cpus} -d -c | tar -xv " \
             --s3DirectoryCommand="s5cmd !{S5CMD_PARAMS} cp --concurrency !{task.cpus} !{DOWNLOAD_LINK} . " \
 	    --s5cmdAdditionalParams="!{S5CMD_PARAMS}" \
@@ -58,6 +57,8 @@ OUTPUT_TSV="!{sample}_!{binType}.!{start}.!{stop}.!{dbType}.blast.tsv"
 RAM_LIMIT="$(awk -v RATIO=80 -v RAM=$(echo !{task.memory} | cut -f 1 -d ' ') 'BEGIN { print int(RAM / 100 * RATIO) }')G"
 
 mkdir tmp
+# Fix for ownership issue https://github.com/nextflow-io/nextflow/issues/4565
+chmod a+rw -R tmp
 
 # Create new input file
 cat !{fasta} | seqkit range -r !{start}:!{stop} > input.fa

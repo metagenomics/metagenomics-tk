@@ -6,17 +6,21 @@ BIN_ID="!{binID}"
 # Run Prokka
 if [[ !{fasta} == *.gz ]]; then
    zcat -f !{fasta} > input.fasta
-   prokka !{params.steps.annotation.prokka.additionalParams} !{prodigalModeStr} --partialgenes --cpus !{task.cpus} --outdir out !{prokkaDomain} input.fasta
+   prokka !{params.steps.annotation.prokka.additionalParams} !{prodigalModeStr} --prodigalraw --partialgenes --cpus !{task.cpus} --outdir out !{prokkaDomain} input.fasta
    rm input.fasta
 else 
-   prokka !{params.steps.annotation.prokka.additionalParams} !{prodigalModeStr} --partialgenes --cpus !{task.cpus} --outdir out !{prokkaDomain} !{fasta}
+   prokka !{params.steps.annotation.prokka.additionalParams} !{prodigalModeStr} --prodigalraw --partialgenes --cpus !{task.cpus} --outdir out !{prokkaDomain} !{fasta}
 fi
 
-# Rename files
+# Rename the Prodigal raw output und Prokka output file
+mv out/*.prodigal.gff  ${BIN_PREFIX}.prodigal.gff
+mv out/*.gff  ${BIN_PREFIX}.prokka.gff
+
+# Rename remaining files
 for f in out/* ; do suffix=$(echo "${f##*.}"); mv $f ${BIN_PREFIX}.${suffix}; done
 
 # create tsv out of gff
-gffread ${BIN_PREFIX}.gff --table @id,@geneid,@chr,@start,@end,@strand,@numexons,@exons,@cds,@covlen,@cdslen \
+gffread ${BIN_PREFIX}.prokka.gff --table @id,@geneid,@chr,@start,@end,@strand,@numexons,@exons,@cds,@covlen,@cdslen \
      | sed '1 i\ID\tGENE_ID\tCHR\tSTART\tEND\tSTRAND\tNUMEXONS\tEXONS\tCDS\tCOVLEN\tCDSLEN' > gff.tsv
 
 # join prokka tsv output with the tsv version of the gff file for additional contig information.
@@ -32,16 +36,15 @@ if [ -s !{metabatCoverage} ] && [ -s !{defaultCoverage} ]; then
 		| csvtk cut -d$'\t' -T -f -SAMPLE  > ${PROKKA_COV_TMP_TSV}
 	csvtk join -d$'\t' -T -f "CONTIG;CHR" !{defaultCoverage} ${PROKKA_COV_TMP_TSV} > ${PROKKA_TSV}
 else
-	# A dumy c tag is used as a placeholer, as contig information is not available
-	sed -i -e "2,$ s/^/!{sample}\tc\t/g" \
-	       -e '1s/^/SAMPLE\tCONTIG\t/' ${PROKKA_TMP_TSV}
-
-	cp ${PROKKA_TMP_TSV} ${PROKKA_TSV}
+	# Merge the Contig information from prokka tsv if gene2contig mapping is not provided.
+ 	paste -d$'\t' <(csvtk -t cut -f CHR ${PROKKA_TMP_TSV}) ${PROKKA_TMP_TSV} \
+                | sed -e "2,$ s/^/!{sample}\t/g" \
+                -e '1s/^CHR\t/CONTIG\t/' \
+                -e '1s/^/SAMPLE\t/' > ${PROKKA_TSV}
 fi
 
 # Create SAMPLE and CONTIG ids file
 csvtk -t cut -f SAMPLE,CONTIG,locus_tag $PROKKA_TSV > prokka_tags_tmp.tsv
-
 
 # Add BIN_ID column
 sed -i -e "1s/^/BIN_ID\t/" -e "2,$ s/^/${BIN_ID}\t/" ${PROKKA_TSV}

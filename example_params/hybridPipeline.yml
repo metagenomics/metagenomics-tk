@@ -3,7 +3,7 @@ summary: false
 s3SignIn: false
 input:
   hybrid:
-    path: "test_data/fullPipeline/hybrid.tsv"
+    sheet: "test_data/fullPipeline/hybrid.tsv"
     watch: false
 output: "output"
 logDir: log

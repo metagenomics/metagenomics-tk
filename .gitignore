@@ -1,4 +1,5 @@
 *.log*
+test_data/assets
 log
 work
 .nextflow
@@ -19,6 +20,7 @@ aws*
 output
 .chglog/
 .idea
+.vscode
 *.iml
 databases
 credentials
@@ -27,3 +29,4 @@ wiki_venv
 wiki_scripts/site/
 generated_yamls
 tmp
+nextflow-language-server-all.jar

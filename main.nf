@@ -2,21 +2,28 @@ nextflow.enable.dsl=2
 import java.util.regex.*;
 
 include { wSaveSettingsList } from './modules/config/module'
-include { pPublish as pPublishIllumina; pPublish as pPublishOnt; } from './modules/utils/processes'
+include { pPublish as pPublishIllumina; pPublish as pPublishOnt; collectModuleFiles } from './modules/utils/processes'
+include { _wGetCheckm; _wGetAssemblyFiles; _wGetIlluminaBinningFiles; } from './modules/utils/workflows'
 include { wShortReadQualityControlFile; wShortReadQualityControlList} from './modules/qualityControl/shortReadQC'
 include { wOntQualityControlFile; wOntQualityControlList} from './modules/qualityControl/ontQC'
 include { wHybridAssemblyList } from './modules/assembly/hybridAssembler'
 include { wShortReadAssemblyFile; wShortReadAssemblyList; wTestMemSelection } from './modules/assembly/shortReadAssembler'
 include { wOntAssemblyFile; wOntAssemblyList } from './modules/assembly/ontAssembler'
-include { wShortReadBinningList } from './modules/binning/shortReadBinning'
-include { wLongReadBinningList } from './modules/binning/ontBinning'
+include { wShortReadBinningList; wShortReadBinningFile; } from './modules/binning/shortReadBinning'
+include { wMultiBinningShortReadList;
+  wMultiBinningLongReadList; wMultiBinningShortReadFile; wMultiBinningLongReadFile; } from './modules/binning/multiBinning'
+include { wLongReadBinningList; wOntBinningFile; } from './modules/binning/ontBinning'
 include { wHybridBinningList } from './modules/binning/hybridBinning'
-include { wMagAttributesFile; wMagAttributesList; wCMSeqWorkflowFile; } from './modules/magAttributes/module.nf'
+include { wEMGBList; _wExportPipeline } from './modules/export/emgb'
+include { wMagAttributesFile; \
+	wMagAttributesList as wMagAttributesList; \
+	wMagAttributesList as wRecruitedGenomesAttributesList; } from './modules/magAttributes/module.nf'
 include { wDereplicateFile; wDereplicateList} from './modules/dereplication/bottomUpClustering/module'
 include { wAnalyseMetabolitesList; wAnalyseMetabolitesFile } from './modules/metabolomics/module'
 include { wListReadMappingBwa; wFileReadMappingBwa} from './modules/readMapping/mapping.nf'
 include { wFragmentRecruitmentFile; wFragmentRecruitmentList;} from './modules/fragmentRecruitment/module'
 include { wAnnotateFile; wAnnotateList as wAnnotateBinsList; \
+          _wCreateProkkaInput; _wCreateProkkaGtdbInput;  \
 	  wAnnotateList as wAnnotateUnbinnedList; \
 	  wAnnotateList as wAnnotatePlasmidList; \
 	  wAnnotateList as wAnnotateRecruitedGenomesList; } from './modules/annotation/module'
@@ -58,6 +65,22 @@ workflow wShortReadAssembly {
    wShortReadAssemblyFile()
 }
 
+workflow wShortReadBinning {
+   wShortReadBinningFile()
+}
+
+workflow wMultiBinningShortRead {
+   wMultiBinningShortReadFile()
+}
+
+workflow wMultiBinningLongRead {
+   wMultiBinningLongReadFile()
+}
+
+workflow wOntBinning {
+   wOntBinningFile()
+}
+
 workflow wOntAssembly {
    wOntAssemblyFile()
 }
@@ -80,29 +103,33 @@ workflow wGetModuleVersions {
        + "." + "$it.value.version.patch" }
 }
 
-workflow wSRATable {
+workflow wOutputTable {
    SAMPLE_IDX = 0
-   FASTQ_FILE_LEFT_IDX = 2 
-   FASTQ_FILE_RIGHT_IDX = 3 
+   FASTQ_FILE_LEFT_IDX = 3 
+   FASTQ_FILE_RIGHT_IDX = 4 
    INSTRUMENT_IDX = 1
+   MULTI_BINNING_GROUP_IDX = 2
 
    wInputFile() | branch {  
         ONT: it.TYPE == "OXFORD_NANOPORE"
         ILLUMINA: it.TYPE == "ILLUMINA"
    } | set { input }
      
-   input.ILLUMINA | map { sample ->  [ sample.SAMPLE, sample.TYPE, sample.READS1, sample.READS2 ] } \
-	| collectFile(newLine: true, seed: "SAMPLE\tINSTRUMENT\tREADS1\tREADS2"){ it -> [ "samplesILLUMINA.tsv", it[SAMPLE_IDX] \
+   input.ILLUMINA | map { sample ->  [ sample.SAMPLE, sample.TYPE, sample.MULTI_BINNING_GROUP, sample.READS1, file(sample.READS2).name == "empty" ? "": sample.READS2 ] } \
+	 | collectFile(newLine: true, seed: "SAMPLE\tINSTRUMENT\tMULTI_BINNING_GROUP\tREADS1\tREADS2"){ it -> [ "samplesILLUMINA.tsv", it[SAMPLE_IDX] \
         + "\t" + it[INSTRUMENT_IDX] \
+        + "\t" + it[MULTI_BINNING_GROUP_IDX] \
 	+ "\t" + it[FASTQ_FILE_LEFT_IDX].toString() \
 	+ "\t" + it[FASTQ_FILE_RIGHT_IDX].toString()] } \
 	| set {illuminaFile} 
+
    illuminaFile | view({ it -> it.text })
    pPublishIllumina(params.logDir, illuminaFile)
 
-   input.ONT | map { sample ->  [ sample.SAMPLE, sample.TYPE, sample.READS ] } \
-	| collectFile(newLine: true, seed: "SAMPLE\tINSTRUMENT\tREADS"){ it -> [ "samplesONT.tsv", it[SAMPLE_IDX] \
+   input.ONT | map { sample ->  [ sample.SAMPLE, sample.TYPE,  sample.MULTI_BINNING_GROUP, sample.READS ] } \
+	| collectFile(newLine: true, seed: "SAMPLE\tINSTRUMENT\tMULTI_BINNING_GROUP\tREADS"){ it -> [ "samplesONT.tsv", it[SAMPLE_IDX] \
         + "\t" + it[INSTRUMENT_IDX] \
+        + "\t" + it[MULTI_BINNING_GROUP_IDX] \
 	+ "\t" + it[FASTQ_FILE_LEFT_IDX].toString() ]} \
 	| set {ontFile} 
    ontFile | view({ it -> it.text })
@@ -111,10 +138,6 @@ workflow wSRATable {
 
 workflow wPlasmids {
    wPlasmidsPath()
-}
-
-workflow wCMSeqWorfklowFile {
-   wCMSeqWorkflowFile(Channel.fromPath(params?.steps?.magAttributes?.input?.genomes), Channel.fromPath(params?.steps?.magAttributes?.input?.alignments))
 }
 
 workflow wMagAttributes {
@@ -139,46 +162,13 @@ workflow wCooccurrence {
 }
 
 /*
-* This method collects files of the modules specifified by the "modules" parameter.  
-* `dir` is the the path to the sra id
-* `sra` is the SRA ID
-*/
-def collectModuleFiles(dir, sra, modules){
-   def fileList = [];
-   def moduleList = [];
-   def moduleName = "";
-
-   params.modules.eachWithIndex { v, k -> moduleList.add(v.getKey() + "/" + v.getValue().version.major + ".") }
-
-   // iterate  over all specified modules
-   for(module in modules){
-     def moduleDir = file(dir + "/" + module.name + "/")
-     moduleName = module.name
-     // Check if the module exists
-     if(moduleDir.exists()){
-       // collect all files
-       moduleDir.eachFileRecurse { item ->
-           // make sure that only the module outputs of the specified version are collected.
-           def found = moduleList.any {  item ==~ '.*' +  it + '.*'  }
-           if(found){
-              fileList.add([sra, item]);
-           }
-       }
-     }
-   }
-   
-   return fileList;
-}
-
-
-/*
 * This method either returns file path or url
 */
 def getPath(f){
-  return params.input.startsWith("s3://")? "s3:/" + f: f
+  return params.input.perSampleOutput.startsWith("s3://")? "s3:/" + f: f
 }
 
-workflow _wAggregateONT { 
+workflow _wFindSamplesONT { 
    take:
      sraFiles
    main:
@@ -196,46 +186,44 @@ workflow _wAggregateONT {
      | map{ sra,f -> [sra, getPath(f)] } | splitCsv(sep: '\t', header: true) \
      | map { sample -> [sample[SAMPLE_NAME], sample[SAMPLE_STATS].median_qual]} |set { ontMedianQuality }
 
-    Pattern binsONTPattern = Pattern.compile('.*/binningONT/' + params.modules.binning.version.major + '..*/.*/.*_bin.*.fa$')
+    Pattern binsONTPattern = Pattern.compile('.*/binningONT/' + params.modules.binningONT.version.major + '..*/.*/.*_bin.*.fa$')
     sraFiles | filter({ sra, path -> binsONTPattern.matcher(path.toString()).matches()}) \
      | map{ sra,f -> [SAMPLE:sra, PATH: getPath(f), BIN_ID:file(f).name] } \
      | set{ ontBins }
+
+    Pattern multiBinsONTPattern = Pattern.compile('.*/multiBinningONT/' + params.modules.multiBinningONT.version.major + '..*/.*/.*_bin.*.fa$')
+    sraFiles | filter({ sra, path -> multiBinsONTPattern.matcher(path.toString()).matches()}) \
+     | map{ sra,f -> [SAMPLE:sra, PATH: getPath(f), BIN_ID:file(f).name] } \
+     | set{ multiBinningOntBins }
+
+    ontBins | mix(multiBinningOntBins) | set { bins }
 
     // get ont binning stats
     Pattern ontBinsStatsPattern = Pattern.compile('.*/binningONT/' + params.modules.binningONT.version.major + '..*/.*/.*_bins_stats.tsv$')
     sraFiles | filter({ sra, path -> ontBinsStatsPattern.matcher(path.toString()).matches()}) \
      | splitCsv(header: true, sep: '\t') | map { sra, bins -> bins } | set{ ontBinStats }
 
+    Pattern ontMultiBinningBinsStatsPattern = Pattern.compile('.*/multiBinningONT/' + params.modules.multiBinningONT.version.major + '..*/.*/.*_bins_stats.tsv$')
+    sraFiles | filter({ sra, path -> ontMultiBinningBinsStatsPattern.matcher(path.toString()).matches()}) \
+     | splitCsv(header: true, sep: '\t') | map { sra, bins -> bins } | set{ ontMultiBinningBinStats }
+
+    ontBinStats | mix(ontMultiBinningBinStats) | set { binStats }
+
    emit:
      ontSamples = ontSamples
      ontMedianQuality = ontMedianQuality
-     ontBins = ontBins
-     ontBinStats = ontBinStats
+     ontBins = bins
+     ontBinStats = binStats
 }
 
-workflow _wAggregateIllumina { 
+
+workflow _wFindSamplesIllumina { 
     take:
       binningFiles
       qcFiles
     main:
-      // Figure out if binrefinement via magscot was used.
-      // Example Binning related file of the binningFiles channel:
-      // [test2, /vol/spool/peter/meta-omics-toolkit/output/test2/1/binning/0.5.0/magscot]
-      FILE_PATH_IDX = 1
-      IS_MAGSCOT = "magscot"
-      IS_NOT_MAGSCOT = "no_magscot"
-      binningFiles | filter( path -> path[FILE_PATH_IDX].endsWith(IS_MAGSCOT)) | map { it -> IS_MAGSCOT } \
-	| unique | ifEmpty(IS_NOT_MAGSCOT) | set { isMagscot }
-
-      // If magscot was used then get all files that are placed in the magscot folder. If magscot was not used then get all binning related files
-      MAGSCOT_FLAG = 2
-      BINNING_FILE_PATH = 1
-      SAMPLE_IDX = 0
-      Pattern magscotPattern = Pattern.compile('.*/binning/' + params.modules.binning.version.major + '..*/magscot/.*$')
-      binningFiles | combine(isMagscot) \
-	| filter( binningFile -> binningFile[MAGSCOT_FLAG] == IS_MAGSCOT ? magscotPattern.matcher(binningFile[BINNING_FILE_PATH].toString()).matches() : true ) \
-        | map { binFile -> [binFile[SAMPLE_IDX], binFile[BINNING_FILE_PATH]] } \
-	| mix(qcFiles) | set { sraFiles }
+      binningFiles | _wGetIlluminaBinningFiles \
+        | mix(qcFiles) | set { sraFiles }
 
       // get Illumina paired Fastq files
       Pattern illuminaPattern = Pattern.compile('.*/qc/' + params.modules.qc.version.major + '..*/.*/.*interleaved.qc.fq.gz$')
@@ -253,16 +241,29 @@ workflow _wAggregateIllumina {
        | map{ sra,f -> [SAMPLE:sra, PATH: getPath(f), BIN_ID:file(f).name] } \
        | set{ illuminaBins }
 
+      Pattern binsIlluminaMultiBinningPattern = Pattern.compile('.*/multiBinning/' + params.modules.multiBinning.version.major + '..*/.*/.*_bin.*.fa$')
+      sraFiles | filter({ sra, path -> binsIlluminaMultiBinningPattern.matcher(path.toString()).matches()}) \
+       | map{ sra,f -> [SAMPLE:sra, PATH: getPath(f), BIN_ID:file(f).name] } \
+       | set{ illuminaMultiBinningBins }
+
+      illuminaBins | mix(illuminaMultiBinningBins) | set { bins }
+
       // get binning stats of illumina samples
       Pattern illuminaBinsStatsPattern = Pattern.compile('.*/binning/' + params.modules.binning.version.major + '..*/.*/.*_bins_stats.tsv$')
       sraFiles | filter({ sra, path -> illuminaBinsStatsPattern.matcher(path.toString()).matches()}) \
        | splitCsv(header: true, sep: '\t') | map { sra, bins -> bins } | set{illuminaBinStats}
+
+      Pattern illuminaMultiBinningBinsStatsPattern = Pattern.compile('.*/multiBinning/' + params.modules.multiBinning.version.major + '..*/.*/.*_bins_stats.tsv$')
+      sraFiles | filter({ sra, path -> illuminaMultiBinningBinsStatsPattern.matcher(path.toString()).matches()}) \
+       | splitCsv(header: true, sep: '\t') | map { sra, bins -> bins } | set{illuminaMultiBinningBinStats}
  
+      illuminaBinStats | mix(illuminaMultiBinningBinStats) | set { binStats }
+
     emit:
       illuminaSamples = illuminaSamples
       unpairedIlluminaSamples = unpairedIlluminaSamples
-      illuminaBins = illuminaBins
-      illuminaBinStats = illuminaBinStats
+      illuminaBins = bins 
+      illuminaBinStats = binStats
 }
 
 
@@ -289,6 +290,31 @@ workflow _wFragmentRecruitment {
      recruitedGenomesStats = recruitedGenomesStats
 }
 
+workflow _wGetSamples() {
+  main:
+    def runID = params.runid
+    def input = params.input.perSampleOutput
+
+    // List all available SRAIDs
+    Channel.from(file(input).list()) | filter({ path -> !(path ==~ /.*summary$/) && !(path ==~ /null$/) }) \
+     | filter({ path -> !(path ==~ /.*AGGREGATED$/)}) \
+     | set { sraDatasets }
+
+    // Filter samples if tsv file is provided
+    if(params.containsKey("input") && params.input.containsKey("selectedSamples")){
+      Channel.from(file(params.input.selectedSamples)) | splitCsv(sep: '\t', header: true) 
+       | map {elem -> elem.SAMPLE } |  join(sraDatasets) | set { sraDatasets }
+    }
+
+    sraDatasets | map { sra ->  [sra, input + "/" + sra + "/" + runID + "/" ]} \
+     | set {sraIDs}
+  emit:
+    sraIDs
+    sraDatasets
+}
+
+
+
 /*
 * This workflow entry point allows to aggregate information of different samples.
 * It will perform analysis steps such as dereplication, read mapping and co-occurrence.
@@ -301,49 +327,35 @@ workflow wAggregatePipeline {
     // Save config File
     wSaveSettingsList(Channel.value("AGGREGATED"))
 
-    // List all available SRAIDs
-    Channel.from(file(input).list()) | filter({ path -> !(path ==~ /.*summary$/) && !(path ==~ /null$/) }) \
-     | filter({ path -> !(path ==~ /.*AGGREGATED$/)}) \
-     | set { sraDatasets }
-
-    sraDatasets | map { sra ->  [sra, input + "/" + sra + "/" + runID + "/" ]} \
-     | set {sraIDs}
+    _wGetSamples()
+    _wGetSamples.out.sraDatasets | set { sraDatasets }
+    _wGetSamples.out.sraIDs | set { sraIDs }
 
     // List all files in sample directories
-    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.qc])} | set { qcFiles }
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.qc]) } | set { qcFiles }
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binning]) } | set { binningFiles } 
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.multiBinning]) } | set { multiBinningFiles } 
 
-    _wAggregateIllumina(binningFiles, qcFiles)
+    _wFindSamplesIllumina(binningFiles | mix(multiBinningFiles), qcFiles)
 
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningONT])} | set { binningONTFiles }
-    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.qcONT])} | mix(binningONTFiles) | _wAggregateONT
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.multiBinningONT])} | set { multiBinningONTFiles }
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.qcONT])} \
+	| mix(binningONTFiles) | mix(multiBinningONTFiles) | set { binningONT }
+
+    _wFindSamplesONT(binningONT)
 
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.fragmentRecruitment])} |  _wFragmentRecruitment
 
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.magAttributes])} | set { selectedSRAMagAttributes}
 
-    // get Checkm results
-    Pattern checkmPattern = Pattern.compile('.*/magAttributes/' + params.modules.magAttributes.version.major + '..*/.*/.*_checkm_.*.tsv$')
-     selectedSRAMagAttributes | filter({ sra, path -> checkmPattern.matcher(path.toString()).matches()}) \
-     | splitCsv(header: ["SAMPLE", "BIN_ID", "Marker lineage", "# genomes", "# markers", \
-          "# marker sets", "0", "1", "2", "3", "4", "5+", "COMPLETENESS", "CONTAMINATION", "HETEROGENEITY"], sep: '\t') \
-     | map { sra, bins -> bins} \
-     | set { checkm }
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.annotation])} | set { selectedAnnotation}
 
-    // get Checkm2 results
-    Pattern checkm2Pattern = Pattern.compile('.*/magAttributes/' + params.modules.magAttributes.version.major + '..*/.*/.*_checkm2_.*.tsv$')
-     selectedSRAMagAttributes | filter({ sra, path -> checkm2Pattern.matcher(path.toString()).matches()}) \
-     | splitCsv(header: true, sep: '\t') \
-     | map { sra, bins -> bins} \
-     | set { checkm2 }
-
-    // We allow only to execute checkm or checkm2 but not both
-    checkm \
-       | mix(checkm2) \
-       | set {checkm}
+    selectedSRAMagAttributes | _wGetCheckm 
+    _wGetCheckm.out.checkm | set { checkm }
 
     // get gtdbtk summary files
-    Pattern gtdbPattern = Pattern.compile('.*/magAttributes/' + params.modules.magAttributes.version.major + '..*/.*/.*_gtdbtk_combined.tsv$' )
+    Pattern gtdbPattern = Pattern.compile('.*/magAttributes/' + params.modules.magAttributes.version.major + '..*/.*/.*_gtdbtk_[^_]*_combined.tsv$' )
     selectedSRAMagAttributes | filter({ sra, path -> gtdbPattern.matcher(path.toString()).matches()}) \
      | map { sraID, bins -> bins } \
      | splitCsv(sep: '\t', header: true) \
@@ -361,19 +373,28 @@ workflow wAggregatePipeline {
 
     recruitedGenomesStats =  _wFragmentRecruitment.out.recruitedGenomesStats
 
-    mapJoin(_wAggregateIllumina.out.illuminaBinStats | mix(_wAggregateONT.out.ontBinStats) \
+    mapJoin(_wFindSamplesIllumina.out.illuminaBinStats | mix(_wFindSamplesONT.out.ontBinStats) \
         | mix(recruitedGenomesStats), checkm, "BIN_ID", "BIN_ID") \
         | set {checkmBinStats}
 
-    mapJoin(checkmBinStats, _wAggregateIllumina.out.illuminaBins | mix(_wAggregateONT.out.ontBins) \
+    mapJoin(checkmBinStats, _wFindSamplesIllumina.out.illuminaBins | mix(_wFindSamplesONT.out.ontBins) \
         | mix(recruitedGenomes), "BIN_ID", "BIN_ID") \
         | set {binsStatsComplete}
 
-    _wAggregateIllumina.out.illuminaSamples | mix(_wAggregateONT.out.ontSamples) | view { sra, path -> "Files detected of SRA ID $sra" }
+    _wFindSamplesIllumina.out.illuminaSamples | mix(_wFindSamplesONT.out.ontSamples) | view { sra, path -> "Files detected of SRA ID $sra" }
 
-    _wAggregate(_wAggregateONT.out.ontSamples, _wAggregateONT.out.ontMedianQuality, _wAggregateIllumina.out.illuminaSamples, \
-        _wAggregateIllumina.out.unpairedIlluminaSamples, binsStatsComplete, gtdb, models)
+    _wAggregate(_wFindSamplesONT.out.ontSamples, _wFindSamplesONT.out.ontMedianQuality, _wFindSamplesIllumina.out.illuminaSamples, \
+        _wFindSamplesIllumina.out.unpairedIlluminaSamples, binsStatsComplete, gtdb, models)
+}
 
+
+/*
+* This workflow entry point allows to aggregate information of different samples.
+* It will perform analysis steps such as dereplication, read mapping and co-occurrence.
+* The input files are automatically fetched as long as they adhere to the pipeline specification document (see documentation).
+*/
+workflow wExportPipeline {
+    _wExportPipeline()
 }
 
 
@@ -449,35 +470,112 @@ workflow wSaveSettings {
 }
 
 
-
-def flattenBins(binning){
-  def chunkList = [];
-  def SAMPLE_IDX = 0;
-  def BIN_PATHS_IDX = 1;
-  binning[BIN_PATHS_IDX].each {
-     chunkList.add([binning[SAMPLE_IDX], it]);
-  }
-  return chunkList;
-}
-
-
 workflow _wProcessIllumina {
     take:
       reads
+      binningLabels
     main:
+      SAMPLE_IDX=0
+      GROUP_IDX=0
+      GROUP_2_IDX=1
+      GROUP_SIZE_IDX=3
       wShortReadQualityControlList(reads)
       wShortReadQualityControlList.out.readsPair \
  	| join(wShortReadQualityControlList.out.readsSingle) | set { qcReads }
-      wShortReadAssemblyList(qcReads, wShortReadQualityControlList.out.nonpareil, wShortReadQualityControlList.out.kmerFrequencies)
-      wShortReadBinningList(wShortReadAssemblyList.out.contigs, qcReads)
+      wShortReadAssemblyList(qcReads, wShortReadQualityControlList.out.nonpareil, 
+      wShortReadQualityControlList.out.kmerFrequencies)
+
+      // Figure out whether the sample belongs to a multi binning group
+      IS_MULTI_SAMPLE_IDX = 4
+      READS_FILE_IDX = 1
+      READS_UNPAIRED_FILE_IDX = 2
+      qcReads | combine(binningLabels, by:SAMPLE_IDX ) | branch { sample ->
+        singleSample: !sample[IS_MULTI_SAMPLE_IDX]
+        multiSample: sample[IS_MULTI_SAMPLE_IDX]
+      } | set {sampleTypeReads}
+
+      // Make sure that the number of contigs per group matches the number of read samples per group because certain samples may fail.
+      sampleTypeReads.multiSample 
+        | map { sample -> [sample[SAMPLE_IDX], sample[READS_FILE_IDX], sample[READS_UNPAIRED_FILE_IDX]] } 
+        | combine(wShortReadAssemblyList.out.contigs, by: SAMPLE_IDX) | set { qualityCheckedData }
+      
+      // Check the number of samples per group
+      // If there is more than one sample then go on to multibinning
+      // otherwise continue with single binning
+      qualityCheckedData | join(binningLabels | map { sample -> [sample[SAMPLE_IDX], sample[GROUP_2_IDX], sample[GROUP_SIZE_IDX]]}, by: SAMPLE_IDX) 
+        | map { sample, readsPair, readsSingle, contigs, group, groupSize -> tuple( groupKey(group, groupSize), [sample, readsPair, readsSingle, contigs, group, groupSize]) }
+        | groupTuple(remainder: true)
+        | branch { group, samples ->
+            singleSample: samples.size() == 1
+            multiSample: samples.size() > 1
+            failedSample: samples.size() == 0 
+        } | set { checkedSamples }
+
+        checkedSamples.multiSample | map{ group, samples -> samples} | flatMap | set { multiSamples}
+
+        checkedSamples.singleSample | map{ group, samples -> samples} | flatMap | set { singleSample}
+
+        multiSamples | multiMap { sample, readsPair, readsSingle, contigs, group, groupSize  ->
+            contigs: [sample, contigs]
+            reads: [sample, readsPair, readsSingle]
+            binningLabels: [sample, group, groupSize]
+        } | set { multiSamplesInput } 
+
+      wMultiBinningShortReadList(multiSamplesInput.contigs, multiSamplesInput.reads, multiSamplesInput.binningLabels)
+
+      singleSample | multiMap { sample, readsPair, readsSingle, contigs, group, groupSize  ->
+            contigs: [sample, contigs]
+            reads: [sample, readsPair, readsSingle]
+        } | set { singleSampleInput } 
+
+      wShortReadAssemblyList.out.contigs 
+	| combine(binningLabels 
+	| filter({sample, group, isMultiSample, groupCount -> !isMultiSample }), by: SAMPLE_IDX)  
+	| map { sample, contigs, group, isMultiSample, groupCount -> [sample, contigs] }  
+	| set { singleSampleContigs }
+
+      wShortReadBinningList(singleSampleContigs | mix(singleSampleInput.contigs),  sampleTypeReads.singleSample 
+        | map { sample -> [sample[SAMPLE_IDX], sample[READS_FILE_IDX], sample[READS_UNPAIRED_FILE_IDX]] } 
+        | mix(singleSampleInput.reads))
+
+      wShortReadBinningList.out.notBinnedContigs 
+        | mix(wMultiBinningShortReadList.out.notBinnedContigs)
+        | set { notBinnedContigs }
+
+      wShortReadBinningList.out.bins
+        | mix(wMultiBinningShortReadList.out.bins)
+        | set { bins }
+
+      wShortReadBinningList.out.binsStats
+        | mix(wMultiBinningShortReadList.out.binsStats)
+        | set { binsStats }
+
+      wShortReadBinningList.out.mapping
+        | mix(wMultiBinningShortReadList.out.mapping)
+        | set { mapping }
+
+      wShortReadBinningList.out.unmappedReads
+        | mix(wMultiBinningShortReadList.out.unmappedReads)
+        | set { unmappedReads }
+
+      wShortReadBinningList.out.binContigMapping
+        | mix(wMultiBinningShortReadList.out.binContigMapping)
+        | set { binContigMapping }
+
+      wShortReadBinningList.out.contigCoverage
+        | mix(wMultiBinningShortReadList.out.contigCoverage)
+        | set { contigCoverage }
+
     emit:
-      notBinnedContigs = wShortReadBinningList.out.notBinnedContigs 
-      bins = wShortReadBinningList.out.bins 
-      binsStats = wShortReadBinningList.out.binsStats
+      contigs = wShortReadAssemblyList.out.contigs 
+      notBinnedContigs = notBinnedContigs 
+      bins = bins 
+      binsStats = binsStats
       fastg = wShortReadAssemblyList.out.fastg
-      mapping = wShortReadBinningList.out.mapping
-      unmappedReads = wShortReadBinningList.out.unmappedReads
-      contigCoverage = wShortReadBinningList.out.contigCoverage
+      binContigMapping = binContigMapping
+      mapping = mapping
+      unmappedReads = unmappedReads
+      contigCoverage = contigCoverage
       readsPair = wShortReadQualityControlList.out.readsPair
       readsSingle = wShortReadQualityControlList.out.readsSingle
       readsPairSingle = qcReads
@@ -486,20 +584,105 @@ workflow _wProcessIllumina {
 workflow _wProcessOnt {
     take:
       reads
+      binningLabels
     main:
+      SAMPLE_IDX=0
+      GROUP_IDX=0
+      GROUP_2_IDX=1
+      GROUP_SIZE_IDX=3
+
       wOntQualityControlList(reads)
       wOntQualityControlList.out.reads | set { ontQCReads }
       wOntQualityControlList.out.medianQuality | set { medianQuality }
       wOntAssemblyList(ontQCReads | join(medianQuality))
-      wLongReadBinningList(wOntAssemblyList.out.contigs, ontQCReads, wOntAssemblyList.out.graph, \
-	 wOntAssemblyList.out.headerMapping, wOntAssemblyList.out.info, medianQuality)
+
+      // Figure out whether the sample belongs to a multi binning group
+      IS_MULTI_SAMPLE_IDX = 4
+      READS_FILE_IDX = 1
+      ontQCReads | combine(binningLabels, by:SAMPLE_IDX ) | branch { sample ->
+        singleSample: !sample[IS_MULTI_SAMPLE_IDX]
+        multiSample: sample[IS_MULTI_SAMPLE_IDX]
+      } | set {sampleTypeReads}
+
+      // Make sure that the number of contigs per group matches the number of read samples per group because certain samples may fail.
+      sampleTypeReads.multiSample 
+        | map { sample -> [sample[SAMPLE_IDX], sample[READS_FILE_IDX]] } 
+        | combine(wOntAssemblyList.out.contigs, by: SAMPLE_IDX) | set { qualityCheckedData }
+      
+      // Check the number of samples per group
+      // If there is more than one sample then go on to multibinning
+      // otherwise continue with single binning
+      qualityCheckedData | join(binningLabels | map { sample -> [sample[SAMPLE_IDX], sample[GROUP_2_IDX], sample[GROUP_SIZE_IDX]]}, by: SAMPLE_IDX) 
+        | map { sample, reads, contigs, group, groupSize -> tuple( groupKey(group, groupSize), [sample, reads, contigs, group, groupSize]) }
+        | groupTuple(remainder: true)
+        | branch { group, samples ->
+            singleSample: samples.size() == 1
+            multiSample: samples.size() > 1
+            failedSample: samples.size() == 0 
+        } | set { checkedSamples }
+
+        checkedSamples.multiSample 
+            | map{ group, samples -> samples} | flatMap | set { multiSamples}
+
+        checkedSamples.singleSample 
+            | map{ group, samples -> samples} | flatMap | set { singleSample}
+
+        multiSamples | multiMap { sample, reads, contigs, group, groupSize  ->
+            contigs: [sample, contigs]
+            reads: [sample, reads]
+            binningLabels: [sample, group, groupSize]
+        } | set { multiSamplesInput } 
+
+      wMultiBinningLongReadList(multiSamplesInput.contigs,
+        multiSamplesInput.reads, 
+        multiSamplesInput.binningLabels, medianQuality)
+
+        singleSample | multiMap { sample, reads, contigs, group, groupSize  ->
+            contigs: [sample, contigs]
+            reads: [sample, reads]
+        } | set { singleSampleInput } 
+
+      wLongReadBinningList(wOntAssemblyList.out.contigs | mix(singleSampleInput.contigs), 
+        sampleTypeReads.singleSample | map { sample -> [sample[SAMPLE_IDX], sample[READS_FILE_IDX]]} | mix(singleSampleInput.reads), wOntAssemblyList.out.graph, \
+    	wOntAssemblyList.out.headerMapping, wOntAssemblyList.out.info, medianQuality)
+
+      wLongReadBinningList.out.notBinnedContigs 
+        | mix(wMultiBinningLongReadList.out.notBinnedContigs)
+        | set { notBinnedContigs }
+
+      wLongReadBinningList.out.bins
+        | mix(wMultiBinningLongReadList.out.bins)
+        | set { bins }
+
+      wLongReadBinningList.out.binsStats
+        | mix(wMultiBinningLongReadList.out.binsStats)
+        | set { binsStats }
+
+      wLongReadBinningList.out.mapping
+        | mix(wMultiBinningLongReadList.out.mapping)
+        | set { mapping }
+
+      wLongReadBinningList.out.unmappedReads
+        | mix(wMultiBinningLongReadList.out.unmappedReads)
+        | set { unmappedReads }
+
+      wLongReadBinningList.out.binContigMapping
+        | mix(wMultiBinningLongReadList.out.binContigMapping)
+        | set { binContigMapping}
+
+      wLongReadBinningList.out.contigCoverage
+        | mix(wMultiBinningLongReadList.out.contigCoverage)
+        | set { contigCoverage }
+
     emit:
-      notBinnedContigs = wLongReadBinningList.out.notBinnedContigs 
-      bins = wLongReadBinningList.out.bins 
-      binsStats = wLongReadBinningList.out.binsStats
-      mapping = wLongReadBinningList.out.mapping
-      unmappedReads = wLongReadBinningList.out.unmappedReads
-      contigCoverage = wLongReadBinningList.out.contigCoverage
+      contigs = wOntAssemblyList.out.contigs
+      binContigMapping = binContigMapping
+      notBinnedContigs = notBinnedContigs
+      bins = bins 
+      binsStats = binsStats
+      mapping = mapping
+      unmappedReads = unmappedReads
+      contigCoverage = contigCoverage
       reads = ontQCReads
       gfa = wOntAssemblyList.out.graph
       medianQuality = medianQuality
@@ -522,7 +705,7 @@ workflow _wProcessHybrid {
       wOntQualityControlList.out.medianQuality | set { medianQuality }
 
       //combine qc-ed ont and illumina reads and medianQuality:
-      combinedReads = ontReads.join(qcReads).join(medianQuality)
+      combinedReads = ontQCReads.join(qcReads).join(medianQuality)
 
       //Run Assembly:
       wHybridAssemblyList(combinedReads)
@@ -531,12 +714,14 @@ workflow _wProcessHybrid {
       wHybridBinningList(wHybridAssemblyList.out.contigs, combinedReads)
 
     emit:
+      contigs = wHybridAssemblyList.out.contigs
       notBinnedContigs = wHybridBinningList.out.notBinnedContigs 
       bins = wHybridBinningList.out.bins 
       binsStats = wHybridBinningList.out.binsStats
       mapping = wHybridBinningList.out.mapping
       unmappedReads = wHybridBinningList.out.unmappedReads
       contigCoverage = wHybridBinningList.out.contigCoverage
+      binContigMapping = wHybridBinningList.out.binContigMapping
       combinedReads = combinedReads
       readsPair = wShortReadQualityControlList.out.readsPair
       readsSingle = wShortReadQualityControlList.out.readsSingle
@@ -546,6 +731,22 @@ workflow _wProcessHybrid {
       gfa = wHybridAssemblyList.out.gfa
       medianQuality = medianQuality
 }
+
+workflow _wMagAttributes {
+  take:
+    generatedBins
+    recruitedGenomes
+  main:
+    wMagAttributesList(Channel.value("generated"), generatedBins)
+    wRecruitedGenomesAttributesList(Channel.value("recruited"), recruitedGenomes)
+ emit:
+    checkm = wMagAttributesList.out.checkm | mix(wRecruitedGenomesAttributesList.out.checkm)
+    gtdb = wMagAttributesList.out.gtdb | mix(wRecruitedGenomesAttributesList.out.gtdb)
+    gtdbMissing = wMagAttributesList.out.gtdbMissing | mix(wRecruitedGenomesAttributesList.out.gtdbMissing)
+    generatedCheckmFiles = wMagAttributesList.out.checkmFiles
+    gtdbCombinedSummaryFiles = wMagAttributesList.out.gtdbCombinedSummaryFiles 
+}
+
 
 /*
 * 
@@ -563,9 +764,13 @@ workflow wFullPipeline {
 
     inputSamples = wInputFile()
 
-    illumina = _wProcessIllumina(inputSamples | filter({ sample -> sample.TYPE == 'ILLUMINA' }) | map { it -> [ it.SAMPLE, it.READS1, it.READS2 ]} )
+    inputSamples | filter({ sample -> sample.TYPE == 'ILLUMINA' }) | set { illuminaInputSamples } 
+    illumina = _wProcessIllumina( illuminaInputSamples | map { it -> [ it.SAMPLE, it.READS1, it.READS2 ]}, 
+    illuminaInputSamples | map { it -> [ it.SAMPLE, it.MULTI_BINNING_GROUP, it.DO_MULTI_BINNING_GROUP, it.MULTI_BINNING_GROUP_COUNT]})
 
-    ont = _wProcessOnt(inputSamples | filter({ sample -> sample.TYPE == 'OXFORD_NANOPORE' }) | map { it -> [ it.SAMPLE, it.READS ]} )
+    inputSamples | filter({ sample -> sample.TYPE == 'OXFORD_NANOPORE' }) | set { nanoporeSamples }
+    ont = _wProcessOnt(nanoporeSamples | map { it -> [ it.SAMPLE, it.READS ]},
+    nanoporeSamples | map { it -> [ it.SAMPLE, it.MULTI_BINNING_GROUP, it.DO_MULTI_BINNING_GROUP, it.MULTI_BINNING_GROUP_COUNT]})
 
     hybrid = _wProcessHybrid(inputSamples | filter({ sample -> sample.TYPE == 'HYBRID' }))
 
@@ -594,38 +799,92 @@ workflow wFullPipeline {
 
     ont.contigCoverage | mix(illumina.contigCoverage) | mix(hybrid.contigCoverage) | set { contigCoverage } 
 
+    ont.binContigMapping | mix(illumina.binContigMapping) | mix(hybrid.binContigMapping) | set { binContigMapping } 
+
     wSaveSettingsList(inputSamples | map { it -> it.SAMPLE })
 
     MAX_KMER = 0
     wPlasmidsList(bins | mix(notBinnedContigs), fastg | mix(gfa | combine(Channel.value(MAX_KMER))) | join(mapping) \
 	,illumina.readsPairSingle | mix(hybrid.readsPairSingle), ont.reads | mix(hybrid.readsONT), ont.medianQuality | mix(hybrid.medianQuality))
 
-    wMagAttributesList(ont.bins | mix(illumina.bins | mix(hybrid.bins), wFragmentRecruitmentList.out.foundGenomesPerSample ))
+    ont.bins | mix(illumina.bins) | mix(hybrid.bins) | set {generatedBinsFiles}
 
-    mapJoin(wMagAttributesList.out.checkm, binsStats  | mix(wFragmentRecruitmentList.out.binsStats), "BIN_ID", "BIN_ID") \
-	 |  set { binsStats  }
+    _wMagAttributes(generatedBinsFiles, wFragmentRecruitmentList.out.foundGenomesPerSample)
+    _wMagAttributes.out.checkm | set { checkm }
+    _wMagAttributes.out.gtdb | set { gtdb }
+    _wMagAttributes.out.gtdbMissing | set { gtdbMissing }
+    _wMagAttributes.out.gtdbCombinedSummaryFiles | set { gtdbCombinedSummaryFiles }
+    _wMagAttributes.out.generatedCheckmFiles | set { generatedCheckmFiles }
+
+    mapJoin(checkm, binsStats | mix(wFragmentRecruitmentList.out.binsStats), "BIN_ID", "BIN_ID") \
+	 |  set { binsStats }
      
     wAnnotatePlasmidList(Channel.value("plasmid"), Channel.value("meta"), \
-    wPlasmidsList.out.newPlasmids, Channel.empty(), wPlasmidsList.out.newPlasmidsCoverage, wPlasmidsList.out.newPlasmids | map { [it[SAMPLE_IDX], 1] })
+    wPlasmidsList.out.newPlasmids | _wCreateProkkaInput, wPlasmidsList.out.newPlasmidsCoverage, \
+    wPlasmidsList.out.newPlasmidsStats, wPlasmidsList.out.newPlasmids | map { [it[SAMPLE_IDX], 1] })
 
-    ont.bins | mix(illumina.bins) | map { sample, bins -> [sample, bins.size()] } | set { binsCounter }
-    wAnnotateBinsList(Channel.value("binned"), Channel.value("single"), bins, wMagAttributesList.out.gtdb, contigCoverage, binsCounter)
+    generatedBinsFiles | map { sample, bins -> [sample, bins.size()] } | set { binsCounter }
+
+    _wCreateProkkaGtdbInput(bins, gtdb, gtdbMissing)
+    wAnnotateBinsList(Channel.value("binned"), Channel.value("single"), _wCreateProkkaGtdbInput.out.prokkaInput, \
+        contigCoverage, binContigMapping, binsCounter)
 
     wFragmentRecruitmentList.out.foundGenomesPerSample | map { sample, genomes -> [sample, genomes.size()] } | set { recruitedGenomesCounter }
-    wAnnotateRecruitedGenomesList(Channel.value("binned"), Channel.value("single"), wFragmentRecruitmentList.out.foundGenomesSeperated, \
-    wMagAttributesList.out.gtdb, wFragmentRecruitmentList.out.contigCoverage, recruitedGenomesCounter)
+    wAnnotateRecruitedGenomesList(Channel.value("binned"), Channel.value("single"), wFragmentRecruitmentList.out.foundGenomesSeperated | _wCreateProkkaInput, \
+    wFragmentRecruitmentList.out.contigCoverage, wFragmentRecruitmentList.out.genomeContigMapping, recruitedGenomesCounter)
 
-    wAnnotateUnbinnedList(Channel.value("unbinned"), Channel.value("meta"), notBinnedContigs, Channel.empty(), \
-    contigCoverage, notBinnedContigs | map { it -> [it[SAMPLE_IDX], 1] })
+    wAnnotateUnbinnedList(Channel.value("unbinned"), Channel.value("meta"), notBinnedContigs | _wCreateProkkaInput, \
+    contigCoverage, binContigMapping, notBinnedContigs | map { it -> [it[SAMPLE_IDX], 1] })
 
     BIN_ID_IDX = 1
     PATH_IDX = 2
     wAnnotateBinsList.out.proteins \
 	| map{ it -> [SAMPLE: it[SAMPLE_IDX], BIN_ID: it[BIN_ID_IDX], PROTEINS: it[PATH_IDX]] } | set { proteins}
 
-    wAnalyseMetabolitesList(binsStats, mapJoin(wMagAttributesList.out.checkm, proteins, "BIN_ID", "BIN_ID"))
-    //TODO: include hybrid?
-    //_wAggregate(ont.reads | mix(hybrid.readsONT), ont.medianQuality | mix(hybrid.medianQuality), illumina.readsPair | mix (hybrid.readsPair), \
-    _wAggregate(ont.reads, ont.medianQuality, illumina.readsPair | mix (hybrid.readsPair), \
-    illumina.readsSingle |  mix(hybrid.readsSingle), binsStats,	wMagAttributesList.out.gtdb,  wAnalyseMetabolitesList.out.models)
+    wAnalyseMetabolitesList(binsStats, mapJoin(checkm, proteins, "BIN_ID", "BIN_ID"))
+
+    // If MMseqs was also executed on MAGs then the groupTuple operator should be adjusted
+    // to wait for the correct number of MAGs. 
+    ADDITIONAL_NOT_BINNED = 1
+    MMSEQS_TAX_RUN_ON_MAGS = false 
+    MMSEQS_TAX_RUN_ONLY_ON_NOT_BINNED = 1
+    MMSEQS_TAX_RUN_MAGS_AND_NOT_BINNED = 2 
+    // MMseqs2 taxonomy and Metabuli are mutually exclusive and both feed the EMGB export.
+    if(params.steps?.annotation?.mmseqs2_taxonomy?.runOnMAGs || params.steps?.annotation?.metabuli?.runOnMAGs){
+        MMSEQS_TAX_RUN_ON_MAGS = true
+    }
+
+
+    // Export json files for EMGB
+    wEMGBList(illumina.contigs | mix(ont.contigs) | mix(hybrid.contigs),\
+	mapping, \
+        generatedBinsFiles, \
+        gtdbCombinedSummaryFiles, \
+        generatedCheckmFiles, \
+        wAnnotateBinsList.out.gff | mix(wAnnotateUnbinnedList.out.gff) \
+		| combine(binsCounter | map { sample, counter -> [sample, counter+ADDITIONAL_NOT_BINNED] }, by: SAMPLE_IDX), \
+        wAnnotateBinsList.out.ffn | mix(wAnnotateUnbinnedList.out.ffn) 
+		| combine(binsCounter | map { sample, counter -> [sample, counter+ADDITIONAL_NOT_BINNED] }, by: SAMPLE_IDX), \
+        wAnnotateBinsList.out.faa | mix(wAnnotateUnbinnedList.out.faa) 
+		| combine(binsCounter | map { sample, counter -> [sample, counter+ADDITIONAL_NOT_BINNED] }, by: SAMPLE_IDX), \
+        wAnnotateBinsList.out.mmseqs2_taxonomy | mix(wAnnotateUnbinnedList.out.mmseqs2_taxonomy) \
+		| combine(binsCounter \
+		| map { sample, counter -> [sample, MMSEQS_TAX_RUN_ON_MAGS ? MMSEQS_TAX_RUN_MAGS_AND_NOT_BINNED:MMSEQS_TAX_RUN_ONLY_ON_NOT_BINNED ] }, by: SAMPLE_IDX), \
+        wAnnotateBinsList.out.blast | mix(wAnnotateUnbinnedList.out.blast)\
+                | map { sample, type, db, blastResult -> [sample, db, blastResult] } \
+		| combine(binsCounter | map { sample, counter -> [sample, counter+ADDITIONAL_NOT_BINNED] }, by: SAMPLE_IDX),  \
+   )
+
+   // Aggregate results of multiple samples (dereplication, read mapping, co-occurrence, ...)
+   //TODO: include hybrid?
+   //_wAggregate(ont.reads | mix(hybrid.readsONT), ont.medianQuality | mix(hybrid.medianQuality), illumina.readsPair | mix (hybrid.readsPair), \
+   _wAggregate(ont.reads, ont.medianQuality, illumina.readsPair | mix(hybrid.readsPair), illumina.readsSingle | mix(hybrid.readsSingle), binsStats, \
+	gtdb,  wAnalyseMetabolitesList.out.models)
+}
+
+/*
+* Entrypoint when no entrypoint is set - should be extended with different params.mode because entrypoints are deprecated. 
+*/
+workflow {
+    wFullPipeline()
 }

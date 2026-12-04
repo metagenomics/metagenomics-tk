@@ -1,10 +1,9 @@
 tempdir: "tmp"
-summary: false
-s3SignIn: true
+s3SignIn: false
 output: "output"
 logDir: log
 runid: 1
-databases: "/mnt/databases"
+databases: "/vol/scratch/databases"
 logLevel: 1
 scratch: "/vol/scratch"
 steps:
@@ -12,7 +11,15 @@ steps:
     input: "test_data/qc/reads_split.tsv"
     fastp:
        # Example params: " --cut_front --cut_tail --detect_adapter_for_pe  "
-       additionalParams: "  "
+       additionalParams:
+         fastp: "  "
+         reportOnly: false
+    filterHuman:
+      additionalParams: "  "
+      database:
+        download:
+          source: https://openstack.cebitec.uni-bielefeld.de:8080/databases/human_filter.db.20231218v2.gz
+          md5sum: cc92c0f926656565b1156d66a0db5a3c
 resources:
   highmemLarge:
     cpus: 28

@@ -119,6 +119,7 @@ workflow wHybridBinningList {
     notBinnedContigs = _wHybridBinning.out.notBinnedContigs
     unmappedReads = _wHybridBinning.out.unmappedReads
     contigCoverage = _wHybridBinning.out.contigCoverage
+    binContigMapping = _wHybridBinning.out.binContigMapping
 }
 
 workflow _wHybridBinning {
@@ -206,5 +207,6 @@ workflow _wHybridBinning {
     notBinnedContigs = notBinned
     unmappedReads = unmappedReads
     contigCoverage = pCovermContigsCoverage.out.coverage   
+    binContigMapping = pMetabatHybrid.out.binContigMapping
 }
 
