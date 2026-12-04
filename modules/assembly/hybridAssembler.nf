@@ -76,7 +76,7 @@ process pMetaspadesHybrid {
     tuple val("${sample}"), path("${sample}_contigs.fa.gz"), emit: contigs
     tuple val("${sample}"), path("${sample}_contigs_stats.tsv"), emit: contigsStats
     tuple val("${sample}"), path("${sample}_contigs.fastg"), env(maxKmer), emit: fastg, optional: true
-    tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
+    tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
     outputFastg = params?.steps?.assemblyHybrid?.metaspades?.fastg ? "TRUE" : "FALSE"
@@ -104,14 +104,14 @@ process pMapBwa2 {
     label 'highmemLarge'
     container "${params.samtools_bwa2_image}"
     when params.steps.containsKey("assemblyHybrid") && params.steps.assemblyHybrid.containsKey("bwa2")
-    //publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput(params.runid ,"bwa2", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "bwa2", params.modules.assemblyHybrid, filename) }, \
+        pattern: "{**.out,**.err,**.log,**.sh}"
     input:
       tuple val(sample), path(reads), path(contigs), path(index, stageAs: "*") 
 
     output:
       tuple val("${sample}"), path("*bam"), path("*bai"), emit: alignment
-      tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
-        file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
+      tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
       """
@@ -153,6 +153,8 @@ process pMapMinimap2ONT {
 
     when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("minimap")
 
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "minimap", params.modules.assemblyHybrid, filename) }, \
+        pattern: "{**.out,**.err,**.log,**.sh}"
 
     input:
       tuple val(sample), path(reads), path(index)
@@ -160,8 +162,7 @@ process pMapMinimap2ONT {
     output:
       tuple val("${sample}"), path("*sam.gz"), emit: alignment
       //tuple val("${sample}"), path("*bam"), path("*bam.bai"), emit: alignment
-      tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
-        file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
+      tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
       """
@@ -192,8 +193,7 @@ process pRacon {
 
     output:
       tuple val("${sample}"), path("racon_polished.fasta.gz"), emit: contigs
-      tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
-        file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
+      tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
       """
@@ -224,8 +224,7 @@ process pMedaka {
 
     output:
       tuple val("${sample}"), path("medaka/consensus.fasta.gz"), emit: contigs
-      tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
-        file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
+      tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
       """
@@ -258,8 +257,7 @@ process pPilon {
 
     output:
       tuple val("${sample}"), path("pilon.fasta.gz"), emit: contigs
-      tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
-        file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
+      tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
     //TODO: memory of label should go in here, not fixed value
     script:
       """
