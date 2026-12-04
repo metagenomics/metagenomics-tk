@@ -48,9 +48,12 @@ theme:
 extra:
   version:
     provider: mike
+extra_javascript:
+  - javascripts/benchmarks.js
 nav:
   - "Introduction": README.md
   - "Quickstart": quickstart.md 
+  - "Release Benchmarks": benchmarks.md
   - "Getting Started":
     - "Overview": overview.md
     - "Full Pipeline": full_pipeline.md

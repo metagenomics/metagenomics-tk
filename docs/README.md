@@ -46,4 +46,6 @@ NAR Genomics and Bioinformatics, Volume 7, Issue 3, September 2025, lqaf093, [ht
 
 * In case you want to run the workflow on a cluster then you can skip the Quickstart page and start directly with the [Getting Started](overview.md) section.
 
+* Benchmark results of selected releases can be viewed on the [Release Benchmarks](benchmarks.md) page.
+
 * If you want to run a specific module, then you can start with the [modules section](modules/introduction.md). 

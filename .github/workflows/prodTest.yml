@@ -20,7 +20,7 @@ jobs:
           make set_secrets SECRET_NAME=S3_EMGB_KEGG_SECRET SECRET_VALUE=${{ secrets.S3_VALUE }}
       - name: "Run full pipeline mode with all samples"
         run: |
-          REF=${{ github.ref_name }}
+          REF=${GITHUB_REF_NAME}
           VERSION=$(sort VERSIONS.txt | tail -n 1)
           bash ./scripts/test_fullPipeline.sh \
           " -c /vol/spool/aws.config --databases=/vol/scratch/databases/ \
@@ -30,5 +30,18 @@ jobs:
            --smetana_image=pbelmann/metabolomics:0.1.0 --steps.cooccurrence.beforeProcessScript=/vol/spool/dockerPull.sh \
            --steps.fragmentRecruitment.mashScreen.genomes=/vol/spool/toolkit/gtdb/paths.tsv \
            --steps.cooccurrence.inference.additionalParams.rscript=' --mincovthreshold 0.9 --maxzero 100 ' \
-           --steps.annotation.mmseqs2.kegg.database.extractedDBPath='/vol/spool/toolkit/kegg-mirror-202506_mmseqs/keggDB' " \
+           --steps.annotation.diamond.kegg.database.extractedDBPath='/vol/spool/toolkit/kegg-mirror-202506.dmnd' " \
           ./default/fullPipeline_illumina_nanpore.yml "" slurm ${VERSION} "s3://toolkit-dev-benchmark/${REF}/logs" || exit 1
+      - name: "Set text/html on reports"
+        # Nextflow uploads reports as application/octet-stream, which browsers download instead of showing.
+        if: always()
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_VALUE }}
+        run: |
+          S5="./bin/s5cmd --endpoint-url https://openstack.cebitec.uni-bielefeld.de:8080"
+          LOGS="s3://toolkit-dev-benchmark/${GITHUB_REF_NAME}/logs"
+          TMP=$(mktemp -d)
+          $S5 cp "${LOGS}/*.html" "${TMP}/"
+          $S5 cp --content-type text/html "${TMP}/*.html" "${LOGS}/"
+          rm -rf "${TMP}"
