@@ -396,10 +396,10 @@ process pSamtoolsMerge {
       tuple val("${sample}"), file("${sample}_mapping.bam"), emit: combinedBAM
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
-    shell:
-    '''
-    samtools merge !{sample}_mapping.bam --threads !{task.cpus} !{ontBam} !{illuminaBam}
-    '''
+    script:
+    """
+    samtools merge ${sample}_mapping.bam --threads ${task.cpus} ${ontBam} ${illuminaBam}
+    """
 }
 
 process pSemiBin2 {

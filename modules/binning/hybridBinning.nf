@@ -25,7 +25,7 @@ process pMetabatHybrid {
 
 
     //TODO: estimate quality like in ONT binning?
-    shell:
+    script:
       template 'metabatHybrid.sh'
 }
 

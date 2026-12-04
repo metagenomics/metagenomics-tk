@@ -34,27 +34,27 @@ process pMetaflyeHybrid {
     tuple val("${sample}"), path("${sample}_contigs_stats.tsv"), emit: contigsStats
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
     
-    shell:
+    script:
     metaFlyeQualityParameter = params.steps?.assemblyHybrid?.metaflye.quality == "AUTO" ? \
 	getMetaflyeQualityParam(Double.parseDouble(medianQuality)) : [quality: params.steps?.assemblyHybrid?.metaflye.quality, error: " "]
     quality = metaFlyeQualityParameter.quality
     error = metaFlyeQualityParameter.error
-    '''
-    ASSEMBLY_OUTPUT="!{sample}_contigs.fa.gz"
-    HEADER_MAPPING_OUTPUT="!{sample}_contigs_header_mapping.tsv"
+    """
+    ASSEMBLY_OUTPUT="${sample}_contigs.fa.gz"
+    HEADER_MAPPING_OUTPUT="${sample}_contigs_header_mapping.tsv"
 
-    flye !{quality} reads.fq.gz -o out --meta -t !{task.cpus} !{params.steps.assemblyHybrid.metaflye.additionalParams} !{error}
+    flye ${quality} reads.fq.gz -o out --meta -t ${task.cpus} ${params.steps.assemblyHybrid.metaflye.additionalParams} ${error}
 
     # The following function modifies the assembly fasta headers according to the pattern: SAMPLEID_SEQUENCECOUNTER_SEQUENCEHASH
-    transform.sh out/assembly.fasta ${ASSEMBLY_OUTPUT} ${HEADER_MAPPING_OUTPUT} !{sample} !{task.cpus}
+    transform.sh out/assembly.fasta \${ASSEMBLY_OUTPUT} \${HEADER_MAPPING_OUTPUT} ${sample} ${task.cpus}
 
-    mv out/assembly_graph.gfa !{sample}_assembly_graph.gfa
+    mv out/assembly_graph.gfa ${sample}_assembly_graph.gfa
 
-    mv out/assembly_info.txt !{sample}_assembly_info.txt
+    mv out/assembly_info.txt ${sample}_assembly_info.txt
 
     # get basic contig stats 
-    paste -d$'\t' <(echo -e "SAMPLE\n!{sample}") <(seqkit stat -Ta ${ASSEMBLY_OUTPUT}) > !{sample}_contigs_stats.tsv
-    '''
+    paste -d\$'\\t' <(echo -e "SAMPLE\\n${sample}") <(seqkit stat -Ta \${ASSEMBLY_OUTPUT}) > ${sample}_contigs_stats.tsv
+    """
 }
 
 process pMetaspadesHybrid {
@@ -78,8 +78,9 @@ process pMetaspadesHybrid {
     tuple val("${sample}"), path("${sample}_contigs.fastg"), env(maxKmer), emit: fastg, optional: true
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
     outputFastg = params?.steps?.assemblyHybrid?.metaspades?.fastg ? "TRUE" : "FALSE"
+    memory = task.memory.toGiga()
     template 'metaspades_hybrid.sh'
 }
 
@@ -92,9 +93,9 @@ process pBwa2Index {
       tuple val(sample), path(contigs)
     output:
       tuple val("${sample}"), path('*.{0123,amb,ann,64,pac}'), emit: index
-    shell:
+    script:
       """
-      bwa-mem2 index !{params.steps.assemblyHybrid.bwa2.additionalParams.bwa2_index} !{contigs}
+      bwa-mem2 index ${params.steps.assemblyHybrid.bwa2.additionalParams.bwa2_index} ${contigs}
       """
 }
 
@@ -112,13 +113,13 @@ process pMapBwa2 {
       tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
       """
-      bwa-mem2 mem !{params.steps.assemblyHybrid.bwa2.additionalParams.bwa2_mem} -p -t !{task.cpus} !{contigs} < !{reads} - \
-        | samtools view -@ !{task.cpus} -S -b - \
-        | samtools sort -l 9 -@ !{task.cpus} - > !{sample}.bam
+      bwa-mem2 mem ${params.steps.assemblyHybrid.bwa2.additionalParams.bwa2_mem} -p -t ${task.cpus} ${contigs} < ${reads} - \
+        | samtools view -@ ${task.cpus} -S -b - \
+        | samtools sort -l 9 -@ ${task.cpus} - > ${sample}.bam
 
-      samtools index !{sample}.bam
+      samtools index ${sample}.bam
       """
 }
 
@@ -138,9 +139,9 @@ process pMinimap2IndexONT {
       tuple val("${sample}"), path('seq.mmi'), emit: index
       
 
-    shell:
+    script:
       """
-      minimap2 !{params.steps.assemblyHybrid.minimap.additionalParams.minimap_index} -x map-ont -d seq.mmi !{contigs}
+      minimap2 ${params.steps.assemblyHybrid.minimap.additionalParams.minimap_index} -x map-ont -d seq.mmi ${contigs}
       """
 }
 
@@ -162,10 +163,10 @@ process pMapMinimap2ONT {
       tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
       """
-      minimap2 !{params.steps.assemblyHybrid.minimap.additionalParams.minimap} -x map-ont -a !{index} -t !{task.cpus}  <(cat !{reads}) - \
-            | gzip > !{sample}.sam.gz
+      minimap2 ${params.steps.assemblyHybrid.minimap.additionalParams.minimap} -x map-ont -a ${index} -t ${task.cpus}  <(cat ${reads}) - \
+            | gzip > ${sample}.sam.gz
       """
 }
 
@@ -194,9 +195,9 @@ process pRacon {
       tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
       """
-      racon -m 8 -x -6 -g -8 -w 500 -t !{task.cpus} !{reads} !{sam} !{contigs} | gzip > racon_polished.fasta.gz
+      racon -m 8 -x -6 -g -8 -w 500 -t ${task.cpus} ${reads} ${sam} ${contigs} | gzip > racon_polished.fasta.gz
       """
 }
 
@@ -226,10 +227,10 @@ process pMedaka {
       tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
       """
       gunzip contigs.fasta.gz
-      medaka_consensus -i !{reads} -d contigs.fasta -o medaka -t !{task.cpus} -m !{params.steps.assemblyHybrid.medaka.model}
+      medaka_consensus -i ${reads} -d contigs.fasta -o medaka -t ${task.cpus} -m ${params.steps.assemblyHybrid.medaka.model}
       gzip contigs.fasta
       gzip medaka/consensus.fasta
       """
@@ -260,9 +261,9 @@ process pPilon {
       tuple val("${sample}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
     //TODO: memory of label should go in here, not fixed value
-    shell:
+    script:
       """
-      pilon -Xmx100g --genome !{contigs} --fix all --changes --frags !{bam} --threads !{task.cpus} --output pilon
+      pilon -Xmx100g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output pilon
       gzip pilon.fasta
       """
 }
