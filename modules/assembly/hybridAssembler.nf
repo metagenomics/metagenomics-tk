@@ -2,13 +2,6 @@ nextflow.enable.dsl=2
 
 include { getMetaflyeQualityParam } from '../assembly/ontAssembler'
 
-def getOutput(SAMPLE, RUNID, TOOL, filename){
-    return SAMPLE + '/' + RUNID + '/' + params.modules.assemblyHybrid.name + '/' +
-          params.modules.assemblyHybrid.version.major + "." +
-          params.modules.assemblyHybrid.version.minor + "." +
-          params.modules.assemblyHybrid.version.patch +
-          '/' + TOOL + '/' + filename
-}
 
 def timestamp = new java.util.Date().format( 'YYYYMMdd-HHmmss-SSS')
 
@@ -24,7 +17,7 @@ process pMetaflyeHybrid {
 
     tag "Sample: $sample"
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "metaflye", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metaflye", params.modules.assemblyHybrid, filename) }
 
     when params?.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("metaflye")
 
@@ -75,7 +68,7 @@ process pMetaflyeSubassemblies {
 
     tag "Sample: $sample"
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "metaflyeSubassemblies", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metaflyeSubassemblies", params.modules.assemblyHybrid, filename) }
 
     when params?.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("metaflyeSubassemblies") && params?.steps?.assemblyHybrid.containsKey("metaflye") && params?.steps?.assemblyHybrid.metaflyeSubassemblies.containsKey("metaspades")
 
@@ -119,7 +112,7 @@ process pMetaspades {
 
     tag "$sample"
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "metaspades", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metaspades", params.modules.assemblyHybrid, filename) }
 
     when params?.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("metaflyeSubassemblies")
 
@@ -169,7 +162,7 @@ process pMetaspadesHybrid {
 
     tag "$sample"
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "metaspadesHybrid", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metaspadesHybrid", params.modules.assemblyHybrid, filename) }
 
     when params?.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("metaspades")
 
@@ -290,7 +283,7 @@ process pRacon {
 
     when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("racon")
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "racon", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "racon", params.modules.assemblyHybrid, filename) }
 
     input:
       tuple val(sample), path(reads), path(contigs), path(sam)
@@ -322,7 +315,7 @@ process pMedaka {
 
     when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("medaka")
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "medaka", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "medaka", params.modules.assemblyHybrid, filename) }
 
     input:
       tuple val(sample), path(reads), path(contigs, stageAs: 'contigs.fasta.gz')
@@ -356,7 +349,7 @@ process pPilon {
 
     when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("pilon")
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "pilon", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "pilon", params.modules.assemblyHybrid, filename) }
 
     input:
       tuple val(sample), path(reads), path(contigs), path(bam), path(bai)

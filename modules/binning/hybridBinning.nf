@@ -4,20 +4,6 @@ nextflow.enable.dsl=2
 include { pGetBinStatistics as pGetBinStatistics; \
 	pCovermContigsCoverage; pCovermGenomeCoverage; pMinimap2; pBwa2; pSamtoolsMerge } from './processes'
 
-def getOutput(SAMPLE, RUNID, TOOL, filename){
-    return SAMPLE + '/' + RUNID + '/' + params.modules.binningHybrid.name + '/' +
-          params.modules.binningHybrid.version.major + "." +
-          params.modules.binningHybrid.version.minor + "." +
-          params.modules.binningHybrid.version.patch +
-          '/' + TOOL + '/' + filename
-}
-
-def getModulePath(module){
-    return module.name + '/' + module.version.major + "." +
-          module.version.minor + "." +
-          module.version.patch
-}
-
 /*
 *
 * Input element is returns as an entry in a list.
@@ -89,7 +75,7 @@ process pMetabatHybrid {
 
     when params.steps.containsKey("binningHybrid") && params?.steps?.binningHybrid.containsKey("metabat")
 
-    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "metabat", filename) }
+    publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metabat", params.modules.binningHybrid, filename) }
 
     input:
       tuple val(sample), path(contigs, stageAs: 'contigs.fasta'), path(ontBam, stageAs: 'ontMapping.bam'), path(illuminaBam, stageAs: 'illuminaMapping.bam')
@@ -141,7 +127,7 @@ workflow _wHybridBinning {
     //1) Run BWA2 mapping    
     bwaInput = contigs | join(illuminaReads, by: SAMPLE_IDX) 
     pBwa2(Channel.value(params?.steps?.containsKey("binningHybrid") && params?.steps?.binningHybrid.containsKey("bwa2")), \
-      Channel.value([getModulePath(params.modules.binningHybrid), \
+      Channel.value([params.modules.binningHybrid, \
       "illuminaMapping", params.steps?.binningHybrid?.bwa2?.additionalParams?.bwa2, \
       params.steps?.binningHybrid?.bwa2?.additionalParams?.samtoolsView,
       params.steps.containsKey("fragmentRecruitment")]), \
@@ -152,7 +138,7 @@ workflow _wHybridBinning {
     //2) Run Minimap2 mapping
     minimapInput = contigs | join(ontReads, by: SAMPLE_IDX) 
     pMinimap2(Channel.value(params?.steps?.containsKey("binningHybrid") && params?.steps?.binningHybrid.containsKey("minimap")), \
-      Channel.value([getModulePath(params.modules.binningHybrid), \
+      Channel.value([params.modules.binningHybrid, \
       "ontMapping", params.steps?.binningHybrid?.minimap?.additionalParams?.minimap, \
       params.steps?.binningHybrid?.minimap?.additionalParams?.samtoolsView, params.steps.containsKey("fragmentRecruitment")]), \
       minimapInput )
@@ -162,7 +148,7 @@ workflow _wHybridBinning {
     unmappedReads = pMinimap2.out.unmappedReads | join(pBwa2.out.unmappedReads)
 
     //3) combine BAMs:
-    pSamtoolsMerge(Channel.value(true), Channel.value([Utils.getModulePath(params?.modules?.binningHybrid) ,"samtoolsMerge"]), mappedReads)
+    pSamtoolsMerge(Channel.value(true), Channel.value([params.modules.binningHybrid ,"samtoolsMerge"]), mappedReads)
     combinedBAM = pSamtoolsMerge.out.combinedBAM
 
 
@@ -184,7 +170,7 @@ workflow _wHybridBinning {
     //5)Coverm
     covermMappingInput = mappedONTReads | join(mappedIlluminaReads) | join (medianQuality)
     //TODO: medianQuality durch das hier ersetzen? :  combine(Channel.value(DO_NOT_ESTIMATE_IDENTITY))
-    pCovermContigsCoverage(Channel.value(params?.steps?.binningHybrid.find{ it.key == "contigsCoverage"}?.value), Channel.value([getModulePath(params.modules.binningHybrid), \
+    pCovermContigsCoverage(Channel.value(params?.steps?.binningHybrid.find{ it.key == "contigsCoverage"}?.value), Channel.value([params.modules.binningHybrid, \
 	"contigCoverage", params?.steps?.binningHybrid?.contigsCoverage?.additionalParams]), combinedBAM | join (medianQuality))
     
     //6) Compute bin statistics:
@@ -193,7 +179,7 @@ workflow _wHybridBinning {
 	| set { metabatBinStatisticsInput }  
      metabatBinStatisticsInput | join(medianQuality, by: SAMPLE_IDX)| set {binStatsInput}
      
-     pGetBinStatistics(Channel.value(getModulePath(params.modules.binningHybrid)), binStatsInput)
+     pGetBinStatistics(Channel.value(params.modules.binningHybrid), binStatsInput)
 
      // Add bin statistics 
      pGetBinStatistics.out.binsStats | map { it -> file(it[1]) } \
