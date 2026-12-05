@@ -8,7 +8,7 @@ metabat2 -i ${contigs} -a coverage.txt -o bins/bin -t ${task.cpus} ${params.step
 TEMP_DIR=\$(mktemp -d -p .)
 
 BIN_CONTIG_MAPPING=${sample}_bin_contig_mapping.tsv
-echo -e "BIN_ID\\tCONTIG" > \${BIN_CONTIG_MAPPING}
+echo -e "BIN_ID\\tCONTIG\\tBINNER" > \${BIN_CONTIG_MAPPING}
 for bin in \$(find bins -name "bin*.fa"); do
 	BIN_NAME="${sample}_\$(basename \${bin})"
 
@@ -18,9 +18,9 @@ for bin in \$(find bins -name "bin*.fa"); do
 	# Append bin id to every header
 	seqkit replace  -p '(.*)' -r "\\\${1} MAG=\${ID}" \$bin > \${BIN_NAME}
 
-	# Create bin to contig mapping
+	# Create bin to contig mapping and add the used binner to each line
 	grep ">" \${bin} | sed 's/>//g' \\
-		| sed "s/^/\${BIN_NAME}\\t/g" >> \${BIN_CONTIG_MAPPING}
+		| sed "s/^/\${BIN_NAME}\\t/g;s/\$/\\tmetabat/" >> \${BIN_CONTIG_MAPPING}
 done
 
 # return not binned fasta files
@@ -34,3 +34,11 @@ if [ -s \${BINNED_IDS} ]; then
 else
 	seqkit replace  -p '(.*)' -r "\\\${1} MAG=NotBinned" ${contigs} > \${NOT_BINNED}
 fi
+
+# Add not binned contigs to mapping and add the used binning tool to each line
+if [ -s \${NOT_BINNED} ]; then
+	seqkit seq \${NOT_BINNED} -n -i | sed "s/^/NotBinned\\t/g;s/\$/\\tmetabat/" >> \${BIN_CONTIG_MAPPING}
+fi
+
+# Fix for ownership issue https://github.com/nextflow-io/nextflow/issues/4565
+chmod a+rw -R \${TEMP_DIR}
