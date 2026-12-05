@@ -345,6 +345,19 @@ workflow wAggregatePipeline {
 
     _wFindSamplesONT(binningONT)
 
+    // Hybrid samples (detected by their hybrid assembly output) are only represented by their
+    // Illumina reads in the read mapping. Their Nanopore reads are therefore removed.
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.assemblyHybrid])} \
+        | map { sraID, path -> [sraID, true] } | unique | set { hybridSamples }
+
+    _wFindSamplesONT.out.ontSamples | join(hybridSamples, remainder: true) \
+        | filter { sraID, path, isHybrid -> path && !isHybrid } \
+        | map { sraID, path, isHybrid -> [sraID, path] } | set { ontSamples }
+
+    _wFindSamplesONT.out.ontMedianQuality | join(hybridSamples, remainder: true) \
+        | filter { sraID, quality, isHybrid -> quality && !isHybrid } \
+        | map { sraID, quality, isHybrid -> [sraID, quality] } | set { ontMedianQuality }
+
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.fragmentRecruitment])} |  _wFragmentRecruitment
 
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.magAttributes])} | set { selectedSRAMagAttributes}
@@ -381,9 +394,9 @@ workflow wAggregatePipeline {
         | mix(recruitedGenomes), "BIN_ID", "BIN_ID") \
         | set {binsStatsComplete}
 
-    _wFindSamplesIllumina.out.illuminaSamples | mix(_wFindSamplesONT.out.ontSamples) | view { sra, path -> "Files detected of SRA ID $sra" }
+    _wFindSamplesIllumina.out.illuminaSamples | mix(ontSamples) | view { sra, path -> "Files detected of SRA ID $sra" }
 
-    _wAggregate(_wFindSamplesONT.out.ontSamples, _wFindSamplesONT.out.ontMedianQuality, _wFindSamplesIllumina.out.illuminaSamples, \
+    _wAggregate(ontSamples, ontMedianQuality, _wFindSamplesIllumina.out.illuminaSamples, \
         _wFindSamplesIllumina.out.unpairedIlluminaSamples, binsStatsComplete, gtdb, models)
 }
 
@@ -876,8 +889,7 @@ workflow wFullPipeline {
    )
 
    // Aggregate results of multiple samples (dereplication, read mapping, co-occurrence, ...)
-   //TODO: include hybrid?
-   //_wAggregate(ont.reads | mix(hybrid.readsONT), ont.medianQuality | mix(hybrid.medianQuality), illumina.readsPair | mix (hybrid.readsPair), \
+   // Hybrid samples: only the Illumina reads are used for read mapping and abundance estimation.
    _wAggregate(ont.reads, ont.medianQuality, illumina.readsPair | mix(hybrid.readsPair), illumina.readsSingle | mix(hybrid.readsSingle), binsStats, \
 	gtdb,  wAnalyseMetabolitesList.out.models)
 }
