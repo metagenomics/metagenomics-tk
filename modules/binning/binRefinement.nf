@@ -209,12 +209,12 @@ process pBinSpreader {
     }
 
     input:
-    tuple val(sample), path(contigMaps), val(method), path(contigs), path(gfa), path(paths), path(readsPaired), path(readsUnpaired)
+    tuple val(sample), path(contigMaps, stageAs: 'inputBinContigMapping.tsv'), val(method), path(contigs), path(gfa), path(paths), path(readsPaired), path(readsUnpaired)
     val(parameters)
     val(output)
 
     output:
-    tuple val("${sample}"), file("${sample}_bin_contig_mapping.tsv"), val(outputMethodList), optional: true, emit: binContigMapping
+    tuple val("${sample}"), file("mapping/${sample}_bin_contig_mapping.tsv"), val(outputMethodList), optional: true, emit: binContigMapping
     tuple val("${sample}"), path("bins/${sample}_bin.*.fa", arity: '0..*'), val(outputMethodList), emit: bins
     tuple val("${sample}"), file("bins/${sample}_notBinned.fa"), val(outputMethodList), optional: true, emit: notBinned
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
