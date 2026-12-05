@@ -527,6 +527,33 @@ workflow _wHybridReads {
          fastqs
 }
 
+/*
+* This workflow processes hybrid input files (Nanopore + Illumina paired end) provided via CLI.
+*/
+workflow _wHybridReadsFiles {
+       main:
+         def ont = params.input.hybrid.ont.tokenize(' ')
+         def r1 = params.input.hybrid.r1.tokenize(' ')
+         def r2 = params.input.hybrid.r2.tokenize(' ')
+         def names = params.input.hybrid.names.tokenize(' ')
+
+         if (ont.size() != names.size() || r1.size() != names.size() || r2.size() != names.size()) {
+             error "Mismatch detected: --input.hybrid.ont, --input.hybrid.r1, --input.hybrid.r2 and --input.hybrid.names should have the same number of values."
+         }
+
+         SAMPLE_IDX=0
+         ONT_IDX=1
+         READS1_IDX=2
+         READS2_IDX=3
+
+         channel.from([names, ont, r1, r2].transpose())
+             | map { sample -> [SAMPLE:sample[SAMPLE_IDX], ONT:file(sample[ONT_IDX]), \
+                                READS1:file(sample[READS1_IDX]), READS2:file(sample[READS2_IDX])] }
+             | set { fastqs }
+       emit:
+         fastqs
+}
+
 workflow _wOntReadsFiles {
        main:
          def r = params.input.ont.r.tokenize(' ')
@@ -821,9 +848,24 @@ workflow wInputFile {
 
     hybridChannel = Channel.empty()
     if("hybrid" in inputTypes) {
-        _wHybridReads().fastqs \
+        // Check whether a sample spreadsheet or files are provided on the CLI.
+        if("sheet" in params.input.hybrid) {
+            _wHybridReads().fastqs \
                 | map { data -> data["TYPE"] = "HYBRID"; data } \
-                | set { hybridChannel }
+                | mix(hybridChannel) | set { hybridChannel }
+        }
+
+        if("ont" in params.input.hybrid || "r1" in params.input.hybrid \
+            || "r2" in params.input.hybrid || "names" in params.input.hybrid) {
+            // Make sure that ONT reads, left and right reads and the sample names are always provided
+            if("ont" !in params.input.hybrid || "r1" !in params.input.hybrid \
+                || "r2" !in params.input.hybrid || "names" !in params.input.hybrid){
+                error "Missing parameter: --input.hybrid.ont, --input.hybrid.r1, --input.hybrid.r2 and --input.hybrid.names must be provided!"
+            }
+            _wHybridReadsFiles().fastqs \
+                | map { data -> data["TYPE"] = "HYBRID"; data } \
+                | mix(hybridChannel) | set { hybridChannel }
+        }
     }
 
     // Set co-binning specific metadata such as which samples should be co-binned.
