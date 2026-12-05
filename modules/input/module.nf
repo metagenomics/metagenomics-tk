@@ -819,16 +819,26 @@ workflow wInputFile {
         }
     }
 
+    hybridChannel = Channel.empty()
     if("hybrid" in inputTypes) {
         _wHybridReads().fastqs \
                 | map { data -> data["TYPE"] = "HYBRID"; data } \
                 | set { hybridChannel }
-
-        fastqs | mix(hybridChannel) | set { fastqs }
     }
 
     // Set co-binning specific metadata such as which samples should be co-binned.
+    // Hybrid samples are excluded since multi-sample binning is not supported for them.
     fastqs | _wSetCoBinningMetadata
+
+    // Hybrid samples are always binned individually.
+    hybridChannel \
+        | filter { sample -> sample.MULTI_BINNING_GROUP } \
+        | view { sample -> "WARNING: Multi-sample binning is not supported for hybrid samples, " \
+                         + "sample ${sample.SAMPLE} will be binned individually." }
+
+    hybridChannel \
+        | map { sample -> sample + [DO_MULTI_BINNING_GROUP: false, MULTI_BINNING_GROUP_COUNT: null, MULTI_BINNING_GROUP: null] } \
+        | set { hybridSamples }
   emit:
-    data = _wSetCoBinningMetadata.out.samples 
+    data = _wSetCoBinningMetadata.out.samples | mix(hybridSamples)
 }
