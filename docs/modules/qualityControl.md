@@ -117,6 +117,21 @@ K-mer frequency table with the columns `FREQUENCY`, `COUNT` and `SAMPLE`.
 : Gzipped quality controlled reads of the format `SAMPLE_qc.fq.gz`.
 
 
+#### BBDuk
+
+BBDuk is an optional step that runs after Porechop and before the human read filter.
+It can be used, for example, to remove low-complexity reads (`entropy`).
+All parameters are passed via `additionalParams`.
+
+`SAMPLE_bbduk.fq.gz`
+
+: Gzipped reads that passed the BBDuk filter.
+
+`SAMPLE_bbduk_fail.fq.gz`
+
+: Gzipped reads that were removed by BBDuk.
+
+
 #### Nanoplot
 
 `NanoStats.tsv`
