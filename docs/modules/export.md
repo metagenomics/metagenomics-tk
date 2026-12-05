@@ -13,8 +13,8 @@ Currently, the export for EMGB needs the results of the following tools:
 3. Checkm (v1 or v2)
 4. Prokka output
 5. GTDB-Tk 
-6. MMseqs Taxonomy (Database: GTDB)
-7. MMseqs (Database: UniRef90) 
+6. MMseqs2 Taxonomy or Metabuli (Database: GTDB)
+7. MMseqs2 or DIAMOND (Database: UniRef90) 
 
 ## Input
 
@@ -41,7 +41,7 @@ Currently, the export for EMGB needs the results of the following tools:
 
 * blastDB: The toolkit runs MMseqs2 or DIAMOND against multiple databases. You can specify here, which BLAST output should be used. (Default: UniRef90)
 
-* taxonomyDB: MMseqs is executed against a specific taxonomy database. (Default: GTDB)   
+* taxonomyDB: MMseqs2 Taxonomy or Metabuli is executed against a specific taxonomy database. You can specify here, which taxonomy output should be used. (Default: GTDB)
 
 ## Output
 

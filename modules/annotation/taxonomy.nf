@@ -78,7 +78,8 @@ workflow _wCreateTaxonomy {
         | map { sample, binType, dbType, path, size -> tuple(groupKey([sample, binType, dbType], size), path) }
         | groupTuple()
         | map { key, paths -> [*key.getGroupTarget(), paths] }
-        | combine(contig2GeneMapping, by: SAMPLE_IDX)
+        // contig2GeneMapping is keyed by a groupKey, which does not match the plain sample name used here
+        | combine(contig2GeneMapping | map { key, paths -> [key.toString(), paths] }, by: SAMPLE_IDX)
         | pMetabuliToEMGB
 
     pMMseqs2_taxonomy.out.logs 
