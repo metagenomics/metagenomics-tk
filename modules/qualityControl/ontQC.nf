@@ -301,7 +301,7 @@ workflow _wONTFastq {
     }
 
     emit:
-    reads = reads
+    reads = filteredSeqs
     medianQuality = medianQuality
 }
 
