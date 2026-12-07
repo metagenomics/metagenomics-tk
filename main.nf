@@ -824,8 +824,10 @@ workflow wFullPipeline {
     wSaveSettingsList(inputSamples | map { it -> it.SAMPLE })
 
     MAX_KMER = 0
+    // Hybrid reads are passed separately in the format [SAMPLE, ONT_READS, PAIRED_READS, SINGLE_READS]
     wPlasmidsList(bins | mix(notBinnedContigs), fastg | mix(gfa | combine(Channel.value(MAX_KMER))) | join(scappMapping) \
-	,illumina.readsPairSingle | mix(hybrid.readsPairSingle), ont.reads | mix(hybrid.readsONT), ont.medianQuality | mix(hybrid.medianQuality))
+	,illumina.readsPairSingle, ont.reads, ont.medianQuality, \
+	hybrid.readsONT | join(hybrid.readsPairSingle), hybrid.medianQuality)
 
     ont.bins | mix(illumina.bins) | mix(hybrid.bins) | set {generatedBinsFiles}
 
