@@ -805,8 +805,10 @@ workflow wFullPipeline {
 
     ont.mapping | mix(illumina.mapping) | mix(hybrid.mapping) | set { mapping } 
 
-    //TODO: include hybrid?
-    wFragmentRecruitmentList(illumina.unmappedReads, ont.unmappedReads, ont.medianQuality)
+    // Hybrid samples: Nanopore and Illumina reads that could not be mapped to the hybrid assembly
+    // are used together (same approach as in the hybrid binning).
+    wFragmentRecruitmentList(illumina.unmappedReads, ont.unmappedReads, ont.medianQuality, \
+        hybrid.unmappedReads, hybrid.medianQuality)
 
     ont.unmappedReads | mix(illumina.unmappedReads) | mix(hybrid.unmappedReads) | set { unmappedReads } 
 

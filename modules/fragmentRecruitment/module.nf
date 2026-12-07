@@ -15,9 +15,11 @@ workflow wFragmentRecruitmentList {
   pairedReads
   ontReads
   medianQuality
+  hybridReads           // [SAMPLE, ONT_READS, ILLUMINA_READS]
+  hybridMedianQuality   // [SAMPLE, MEDIAN_QUALITY]
 
   main:
-  wMashScreenList(pairedReads, ontReads, medianQuality)
+  wMashScreenList(pairedReads, ontReads, medianQuality, hybridReads, hybridMedianQuality)
 
   emit:
   binsStats = wMashScreenList.out.binsStats

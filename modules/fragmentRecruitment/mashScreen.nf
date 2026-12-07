@@ -1,7 +1,7 @@
 include { wSaveSettingsList } from '../config/module'
 
 include { pBowtie2; pMinimap2; pBwa; pBwa2; pGetBinStatistics; \
-	pCovermGenomeCoverage; pCovermContigsCoverage; } from  '../binning/processes'
+	pCovermGenomeCoverage; pCovermContigsCoverage; pSamtoolsMerge; } from  '../binning/processes'
 
 include { pCovermCount as pCovermCount; pCovermCount as pCovermCountONT; } from './processes'
 
@@ -37,7 +37,7 @@ process pMashScreen {
     when params?.steps?.fragmentRecruitment?.mashScreen != null
 
     input:
-    tuple val(sample), file(pairedReads), file(singleReads), file(sketch) 
+    tuple val(sample), path(pairedReads, stageAs: 'paired/*'), path(singleReads, stageAs: 'single/*'), file(sketch) 
 
     output:
     tuple val("${sample}"), file("mash_screen.tsv"), optional: true, emit: mashScreenOutput
@@ -137,7 +137,7 @@ workflow wMashScreenFile {
      SAMPLE_IDX = 0
      wSaveSettingsList(ontReads | mix(singleReads) | mix(pairedReads) | map { it -> it[SAMPLE_IDX] } | unique)
 
-     _wMashScreen(pairedReads, singleReads, ontReads, Channel.empty())
+     _wMashScreen(pairedReads, singleReads, ontReads, Channel.empty(), Channel.empty(), Channel.empty())
 }
 
 
@@ -153,8 +153,10 @@ workflow wMashScreenList {
       pairedReads   
       ontReads
       medianQuality
+      hybridReads           // [SAMPLE, ONT_READS, ILLUMINA_READS]
+      hybridMedianQuality   // [SAMPLE, MEDIAN_QUALITY]
    main:
-     _wMashScreen(pairedReads, Channel.empty(), ontReads, medianQuality)
+     _wMashScreen(pairedReads, Channel.empty(), ontReads, medianQuality, hybridReads, hybridMedianQuality)
 
    emit:
      foundGenomesPerSample = _wMashScreen.out.foundGenomesPerSample
@@ -184,6 +186,7 @@ workflow _wRunMash {
    take:
      sampleReads
      singleReads
+     hybridReads    // [SAMPLE, ONT_READS, ILLUMINA_READS]
      genomes
    main:
      BUFFER_SKETCH = 1000
@@ -204,7 +207,11 @@ workflow _wRunMash {
 
      // Screen reads for genomes
      SAMPLE_IDX = 0
-     sampleReads | join(singleReads, by: SAMPLE_IDX, remainder: true) | combine(pMashPasteFinal.out.sketch) \
+     // Missing reads are replaced by an empty list so that no file is staged.
+     // Hybrid samples provide their Nanopore and Illumina reads which are screened together.
+     sampleReads | join(singleReads, by: SAMPLE_IDX, remainder: true) \
+	| map { sample, reads, single -> [sample, reads ?: [], single ?: []] } \
+	| mix(hybridReads) | combine(pMashPasteFinal.out.sketch) \
     	| pMashScreen
    emit:
      mashScreenFilteredOutput = pMashScreen.out.mashScreenFilteredOutput 
@@ -217,6 +224,7 @@ workflow _wRunMapping {
      sampleReads
      singleReads
      ontReads
+     hybridSamples  // [SAMPLE, true]
      genomesMap
   main:
      SAMPLE_IDX = 0
@@ -282,9 +290,30 @@ workflow _wRunMapping {
 
       pBowtie2.out.mappedReads | mix(pBwa.out.mappedReads, pBwa2.out.mappedReads) | set { mappedReads }
 
+     // Hybrid samples: merge Nanopore and Illumina alignments (same approach as in the hybrid binning)
+     ALIGNMENT_IDX = 1
+     IS_HYBRID_IDX = 2
+     mappedReads | join(hybridSamples, remainder: true) | filter { it[ALIGNMENT_IDX] } \
+	| branch { hybrid: it[IS_HYBRID_IDX]
+	           other: true } | set { shortReadAlignments }
+
+     pMinimap2.out.mappedReads | join(hybridSamples, remainder: true) | filter { it[ALIGNMENT_IDX] } \
+	| branch { hybrid: it[IS_HYBRID_IDX]
+	           other: true } | set { ontAlignments }
+
+     // Format: [SAMPLE, ONT_BAM, ILLUMINA_BAM]
+     ontAlignments.hybrid | map { sample, bam, isHybrid -> [sample, bam] } \
+	| join(shortReadAlignments.hybrid | map { sample, bam, isHybrid -> [sample, bam] }) \
+	| set { hybridAlignments }
+
+     pSamtoolsMerge(Channel.value(true), \
+	Channel.value([params.modules.fragmentRecruitment, "readMapping/samtoolsMerge"]), hybridAlignments)
+
   emit:
-    mappedShortReads = mappedReads
-    minimapMappedReads = pMinimap2.out.mappedReads
+    mappedShortReads = shortReadAlignments.other | map { sample, bam, isHybrid -> [sample, bam] }
+    // Merged hybrid alignments are treated like Nanopore alignments.
+    minimapMappedReads = ontAlignments.other | map { sample, bam, isHybrid -> [sample, bam] } \
+	| mix(pSamtoolsMerge.out.combinedBAM)
        
 }
 
@@ -470,6 +499,8 @@ workflow _wMashScreen {
      singleReads
      ontReads
      ontMedianQuality
+     hybridReads            // [SAMPLE, ONT_READS, ILLUMINA_READS]
+     hybridMedianQuality    // [SAMPLE, MEDIAN_QUALITY]
    main:
      SAMPLE_IDX = 0
      BIN_ID_IDX = 1
@@ -496,16 +527,24 @@ workflow _wMashScreen {
      genomes | map { genome -> [file(genome).name, genome] } | set { genomesMap }
 
      // Run mash and return matched genomes per sample
-     _wRunMash(sampleReads | mix(ontReads), singleReads, genomes)
+     // Hybrid samples: Nanopore and Illumina reads are screened together.
+     _wRunMash(sampleReads | mix(ontReads), singleReads, hybridReads, genomes)
+
+     // Hybrid samples: Illumina reads are mapped with the short read mapper, Nanopore reads with minimap.
+     hybridReads | map { sample, ont, illumina -> [sample, illumina] } | set { hybridIlluminaReads }
+     hybridReads | map { sample, ont, illumina -> [sample, ont] } | set { hybridOntReads }
+     hybridReads | map { sample, ont, illumina -> [sample, true] } | set { hybridSamples }
 
      // Concatenate genomes per sample and map reads per sample against concatenated genomes via Bowtie 
-     _wRunMapping(_wRunMash.out.mashScreenFilteredOutput, sampleReads, singleReads, ontReads, genomesMap)
+     _wRunMapping(_wRunMash.out.mashScreenFilteredOutput, sampleReads | mix(hybridIlluminaReads), singleReads, \
+	ontReads | mix(hybridOntReads), hybridSamples, genomesMap)
 
      // Calculate different mapping statistics per genome
+     // Merged hybrid alignments are treated like Nanopore alignments.
      _wGetStatistics(_wRunMash.out.mashScreenFilteredOutput, \
 	 _wRunMapping.out.mappedShortReads, \
          _wRunMapping.out.minimapMappedReads, \
-	ontMedianQuality, genomesMap)
+	ontMedianQuality | mix(hybridMedianQuality), genomesMap)
 
      _wGetStatistics.out.genomesSeperated \
 	| map { genome -> [SAMPLE: genome[SAMPLE_IDX], BIN_ID: genome[BIN_ID_IDX], PATH: genome[PATH_2_IDX]] } \
