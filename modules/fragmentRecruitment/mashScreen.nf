@@ -224,7 +224,8 @@ workflow _wRunMapping {
      sampleReads
      singleReads
      ontReads
-     hybridSamples  // [SAMPLE, true]
+     shortReadSampleTypes  // [SAMPLE, IS_HYBRID] for all samples in sampleReads
+     ontSampleTypes        // [SAMPLE, IS_HYBRID] for all samples in ontReads
      genomesMap
   main:
      SAMPLE_IDX = 0
@@ -291,13 +292,13 @@ workflow _wRunMapping {
       pBowtie2.out.mappedReads | mix(pBwa.out.mappedReads, pBwa2.out.mappedReads) | set { mappedReads }
 
      // Hybrid samples: merge Nanopore and Illumina alignments (same approach as in the hybrid binning)
-     ALIGNMENT_IDX = 1
+     // The sample type channels contain every sample, so the join does not need to wait for all samples.
      IS_HYBRID_IDX = 2
-     mappedReads | join(hybridSamples, remainder: true) | filter { it[ALIGNMENT_IDX] } \
+     mappedReads | join(shortReadSampleTypes) \
 	| branch { hybrid: it[IS_HYBRID_IDX]
 	           other: true } | set { shortReadAlignments }
 
-     pMinimap2.out.mappedReads | join(hybridSamples, remainder: true) | filter { it[ALIGNMENT_IDX] } \
+     pMinimap2.out.mappedReads | join(ontSampleTypes) \
 	| branch { hybrid: it[IS_HYBRID_IDX]
 	           other: true } | set { ontAlignments }
 
@@ -533,11 +534,16 @@ workflow _wMashScreen {
      // Hybrid samples: Illumina reads are mapped with the short read mapper, Nanopore reads with minimap.
      hybridReads | map { sample, ont, illumina -> [sample, illumina] } | set { hybridIlluminaReads }
      hybridReads | map { sample, ont, illumina -> [sample, ont] } | set { hybridOntReads }
-     hybridReads | map { sample, ont, illumina -> [sample, true] } | set { hybridSamples }
+
+     // Sample type (hybrid or not) of all samples that are mapped with a short read mapper or minimap
+     sampleReads | map { it -> [it[SAMPLE_IDX], false] } \
+	| mix(hybridReads | map { it -> [it[SAMPLE_IDX], true] }) | set { shortReadSampleTypes }
+     ontReads | map { it -> [it[SAMPLE_IDX], false] } \
+	| mix(hybridReads | map { it -> [it[SAMPLE_IDX], true] }) | set { ontSampleTypes }
 
      // Concatenate genomes per sample and map reads per sample against concatenated genomes via Bowtie 
      _wRunMapping(_wRunMash.out.mashScreenFilteredOutput, sampleReads | mix(hybridIlluminaReads), singleReads, \
-	ontReads | mix(hybridOntReads), hybridSamples, genomesMap)
+	ontReads | mix(hybridOntReads), shortReadSampleTypes, ontSampleTypes, genomesMap)
 
      // Calculate different mapping statistics per genome
      // Merged hybrid alignments are treated like Nanopore alignments.
