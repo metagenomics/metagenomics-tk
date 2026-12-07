@@ -735,6 +735,7 @@ workflow _wProcessHybrid {
       unmappedReads = wHybridBinningList.out.unmappedReads
       contigCoverage = wHybridBinningList.out.contigCoverage
       binContigMapping = wHybridBinningList.out.binContigMapping
+      illuminaMapping = wHybridBinningList.out.illuminaMapping
       combinedReads = combinedReads
       readsPair = wShortReadQualityControlList.out.readsPair
       readsSingle = wShortReadQualityControlList.out.readsSingle
@@ -805,6 +806,10 @@ workflow wFullPipeline {
 
     ont.mapping | mix(illumina.mapping) | mix(hybrid.mapping) | set { mapping } 
 
+    // SCAPP uses read pairs to detect plasmids in the assembly graph.
+    // Hybrid samples therefore provide only their Illumina mapping.
+    ont.mapping | mix(illumina.mapping) | mix(hybrid.illuminaMapping) | set { scappMapping }
+
     // Hybrid samples: Nanopore and Illumina reads that could not be mapped to the hybrid assembly
     // are used together (same approach as in the hybrid binning).
     wFragmentRecruitmentList(illumina.unmappedReads, ont.unmappedReads, ont.medianQuality, \
@@ -819,7 +824,7 @@ workflow wFullPipeline {
     wSaveSettingsList(inputSamples | map { it -> it.SAMPLE })
 
     MAX_KMER = 0
-    wPlasmidsList(bins | mix(notBinnedContigs), fastg | mix(gfa | combine(Channel.value(MAX_KMER))) | join(mapping) \
+    wPlasmidsList(bins | mix(notBinnedContigs), fastg | mix(gfa | combine(Channel.value(MAX_KMER))) | join(scappMapping) \
 	,illumina.readsPairSingle | mix(hybrid.readsPairSingle), ont.reads | mix(hybrid.readsONT), ont.medianQuality | mix(hybrid.medianQuality))
 
     ont.bins | mix(illumina.bins) | mix(hybrid.bins) | set {generatedBinsFiles}
