@@ -308,8 +308,8 @@ workflow _wExportPipeline {
     binningFiles | filter({ sra, path -> multiBinningMappingONTPattern.matcher(path.toString()).matches()}) \
      | set{ multiBinningOntMapping }
 
-    // Hybrid samples: the merged Illumina + Nanopore mapping is exported, as in wFullPipeline.
-    Pattern mappingHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/samtoolsMerge/.*_mapping.bam$')
+    // Hybrid samples: only the Illumina mapping is exported, as in wFullPipeline.
+    Pattern mappingHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/illuminaMapping/.*.bam$')
     binningHybridFiles | filter({ sra, path -> mappingHybridPattern.matcher(path.toString()).matches()}) \
      | set{ hybridMapping }
 

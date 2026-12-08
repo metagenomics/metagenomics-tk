@@ -1,7 +1,7 @@
 nextflow.enable.dsl=2
 
 include { pGetBinStatistics as pGetBinStatistics; \
-	pCovermContigsCoverage; pMinimap2; pBwa2; pSamtoolsMerge } from './processes'
+	pCovermContigsCoverage; pMinimap2; pBwa2 } from './processes'
 include { createMap ; mapJoin } from '../utils/methods'
 
 process pMetabatHybrid {
@@ -41,7 +41,6 @@ workflow wHybridBinningList {
     unmappedReads = _wHybridBinning.out.unmappedReads
     contigCoverage = _wHybridBinning.out.contigCoverage
     binContigMapping = _wHybridBinning.out.binContigMapping
-    illuminaMapping = _wHybridBinning.out.illuminaMapping
 }
 
 workflow _wHybridBinning {
@@ -53,12 +52,10 @@ workflow _wHybridBinning {
     ONT_IDX = 1
     PAIRED_END_IDX = 2
     UNPAIRED_END_IDX = 3
-    ONT_MEDIAN_QUALITY_IDX = 4
     DO_NOT_ESTIMATE_QUALITY = "-1"
     
     illuminaReads = combinedReads | map {it -> [it[SAMPLE_IDX], it[PAIRED_END_IDX], it[UNPAIRED_END_IDX]] }
     ontReads = combinedReads | map {it -> [it[SAMPLE_IDX], it[ONT_IDX]] }
-    medianQuality = combinedReads | map {it -> [it[SAMPLE_IDX], it[ONT_MEDIAN_QUALITY_IDX]] }
     
     //1) Run BWA2 mapping    
     bwaInput = contigs | join(illuminaReads, by: SAMPLE_IDX) 
@@ -80,12 +77,7 @@ workflow _wHybridBinning {
       minimapInput )
     pMinimap2.out.mappedReads | set { mappedONTReads }
 
-    mappedReads = mappedONTReads | join(mappedIlluminaReads)
     unmappedReads = pMinimap2.out.unmappedReads | join(pBwa2.out.unmappedReads)
-
-    //3) combine BAMs:
-    pSamtoolsMerge(Channel.value(true), Channel.value([params.modules.binningHybrid ,"samtoolsMerge"]), mappedReads)
-    combinedBAM = pSamtoolsMerge.out.combinedBAM
 
 
     //4) Run metabat
@@ -109,17 +101,19 @@ workflow _wHybridBinning {
         | set { binMap }
 
  
+    // Abundances (contig coverage, bin statistics) of hybrid samples are based on the Illumina reads only.
+    // The Nanopore mapping is only used for binning.
+
     //5)Coverm
-    covermMappingInput = mappedONTReads | join(mappedIlluminaReads) | join (medianQuality)
-    //TODO: medianQuality durch das hier ersetzen? :  combine(Channel.value(DO_NOT_ESTIMATE_IDENTITY))
     pCovermContigsCoverage(Channel.value(params?.steps?.binningHybrid.find{ it.key == "contigsCoverage"}?.value), Channel.value([params.modules.binningHybrid, \
-	"contigCoverage", params?.steps?.binningHybrid?.contigsCoverage?.additionalParams]), combinedBAM | join (medianQuality))
+	"contigCoverage", params?.steps?.binningHybrid?.contigsCoverage?.additionalParams]), \
+	mappedIlluminaReads | combine(Channel.value(DO_NOT_ESTIMATE_QUALITY)))
     
     //6) Compute bin statistics:
-     binContigMapping | join(combinedBAM, by: SAMPLE_IDX) \
+     binContigMapping | join(mappedIlluminaReads, by: SAMPLE_IDX) \
 	| combine(Channel.from("metabatHybrid")) | join(bins, by: SAMPLE_IDX) \
 	| set { metabatBinStatisticsInput }  
-     metabatBinStatisticsInput | join(medianQuality, by: SAMPLE_IDX)| set {binStatsInput}
+     metabatBinStatisticsInput | combine(Channel.value(DO_NOT_ESTIMATE_QUALITY)) | set {binStatsInput}
      
      pGetBinStatistics(Channel.value(params.modules.binningHybrid), binStatsInput)
 
@@ -131,11 +125,10 @@ workflow _wHybridBinning {
   emit:
     binsStats = binMap
     bins = bins
-    mapping = combinedBAM
+    mapping = mappedIlluminaReads
     notBinnedContigs = notBinned
     unmappedReads = unmappedReads
     contigCoverage = pCovermContigsCoverage.out.coverage   
     binContigMapping = binContigMapping
-    illuminaMapping = mappedIlluminaReads
 }
 
