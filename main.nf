@@ -2,7 +2,7 @@ nextflow.enable.dsl=2
 import java.util.regex.*;
 
 include { wSaveSettingsList } from './modules/config/module'
-include { pPublish as pPublishIllumina; pPublish as pPublishOnt; collectModuleFiles } from './modules/utils/processes'
+include { pPublish as pPublishIllumina; pPublish as pPublishOnt; pPublish as pPublishHybrid; collectModuleFiles } from './modules/utils/processes'
 include { _wGetCheckm; _wGetAssemblyFiles; _wGetIlluminaBinningFiles; } from './modules/utils/workflows'
 include { wShortReadQualityControlFile; wShortReadQualityControlList} from './modules/qualityControl/shortReadQC'
 include { wOntQualityControlFile; wOntQualityControlList} from './modules/qualityControl/ontQC'
@@ -114,6 +114,7 @@ workflow wOutputTable {
    wInputFile() | branch {  
         ONT: it.TYPE == "OXFORD_NANOPORE"
         ILLUMINA: it.TYPE == "ILLUMINA"
+        HYBRID: it.TYPE == "HYBRID"
    } | set { input }
      
    input.ILLUMINA | map { sample ->  [ sample.SAMPLE, sample.TYPE, sample.MULTI_BINNING_GROUP, sample.READS1, file(sample.READS2).name == "empty" ? "": sample.READS2 ] } \
@@ -135,6 +136,20 @@ workflow wOutputTable {
 	| set {ontFile} 
    ontFile | view({ it -> it.text })
    pPublishOnt(params.logDir, ontFile)
+
+   HYBRID_ONT_IDX = 3
+   HYBRID_READS1_IDX = 4
+   HYBRID_READS2_IDX = 5
+   input.HYBRID | map { sample -> [ sample.SAMPLE, sample.TYPE, sample.MULTI_BINNING_GROUP, sample.ONT, sample.READS1, sample.READS2 ] } \
+	| collectFile(newLine: true, seed: "SAMPLE\tINSTRUMENT\tMULTI_BINNING_GROUP\tONT\tREADS1\tREADS2"){ it -> [ "samplesHYBRID.tsv", it[SAMPLE_IDX] \
+        + "\t" + it[INSTRUMENT_IDX] \
+        + "\t" + it[MULTI_BINNING_GROUP_IDX] \
+	+ "\t" + it[HYBRID_ONT_IDX].toString() \
+	+ "\t" + it[HYBRID_READS1_IDX].toString() \
+	+ "\t" + it[HYBRID_READS2_IDX].toString() ]} \
+	| set {hybridFile} 
+   hybridFile | view({ it -> it.text })
+   pPublishHybrid(params.logDir, hybridFile)
 }
 
 workflow wPlasmids {

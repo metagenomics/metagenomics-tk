@@ -1,0 +1,5 @@
+SAMPLE	INSTRUMENT	MULTI_BINNING_GROUP	ONT	READS1	READS2
+cli1	HYBRID	G	/swift/v1/hybrid_test_data/real_ont_r9.fastq.gz	/swift/v1/hybrid_test_data/real_illumina_R1.fastq.gz	/swift/v1/hybrid_test_data/real_illumina_R2.fastq.gz
+cli2	HYBRID	G	/swift/v1/hybrid_test_data/real_ont_2_r9.fastq.gz	/swift/v1/hybrid_test_data/real_illumina_2_R1.fastq.gz	/swift/v1/hybrid_test_data/real_illumina_2_R2.fastq.gz
+cli3	HYBRID	null	/swift/v1/hybrid_test_data/basecall_small.fastq.gz	/swift/v1/hybrid_test_data/Illumina_R1.fastq.gz	/swift/v1/hybrid_test_data/Illumina_R2.fastq.gz
+sheet1	HYBRID	G	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/basecall_small.fastq.gz	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/Illumina_R1.fastq.gz	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/Illumina_R2.fastq.gz

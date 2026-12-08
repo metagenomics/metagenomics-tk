@@ -1,0 +1,115 @@
+tempdir: "tmp"
+s3SignIn: true
+input:
+  hybrid:
+    # Tab separated file with the columns SAMPLE, ONT, READS1 and READS2
+    sheet: "test_data/fullPipeline/hybrid.tsv"
+    watch: false
+output: "output"
+logDir: log
+runid: 1
+databases: "/vol/scratch/databases"
+logLevel: 1
+scratch: "/vol/scratch"
+steps:
+  qc:
+    fastp:
+       # For PE data, the adapter sequence auto-detection is disabled by default since the adapters can be trimmed by overlap analysis. However, you can specify --detect_adapter_for_pe to enable it.
+       # For PE data, fastp will run a little slower if you specify the sequence adapters or enable adapter auto-detection, but usually result in a slightly cleaner output, since the overlap analysis may fail due to sequencing errors or adapter dimers.
+       # -q, --qualified_quality_phred       the quality value that a base is qualified. Default 15 means phred quality >=Q15 is qualified.
+       # --cut_front move a sliding window from front (5') to tail, drop the bases in the window if its mean quality is below cut_mean_quality, stop otherwise.
+       # --length_required  reads shorter than length_required will be discarded, default is 15. (int [=15])
+       # PE data, the front/tail trimming settings are given with -f, --trim_front1 and -t, --trim_tail1
+       additionalParams:
+         fastp: " --detect_adapter_for_pe -q 20 --cut_front --trim_front1 3 --cut_tail --trim_tail1 3 --cut_mean_quality 10 --length_required 50 "
+         reportOnly: false
+       timeLimit: "AUTO"
+    nonpareil:
+      additionalParams: " -v 10 -r 1234 "
+    kmc:
+      timeLimit: "AUTO"
+      additionalParams:
+        # Computes k-mer distribution based on k-mer length 13 and 21
+        #  -sm - use strict memory mode (memory limit from -m<n> switch will not be exceeded)
+        #  -cs<value> - maximal value of a counter
+        count: " -sm -cs10000 "
+        histo: " -cx50000 "
+  qcONT:
+    porechop:
+       additionalParams:
+         # Input files are split into chunks because of RAM issues
+         chunkSize: 450000
+         porechop: ""
+        # --keep_percent Throw out the worst 10% of reads. This is measured by bp, not by read count. So this option throws out the worst 10% of read bases.
+         filtlong: " --min_length 1000  --keep_percent 90 "
+    # Removes low complexity reads (entropy filter)
+    bbduk:
+      additionalParams: " entropy=0.8 entropywindow=50 entropyk=5 "
+    nanoplot:
+      additionalParams: ""
+  # --8<-- [start:assemblyHybrid]
+  assemblyHybrid:
+    # metaFlye assembly of the Nanopore reads, polished with racon and medaka (Nanopore reads)
+    # and pilon (Illumina reads). Every polishing step is optional.
+    # Only one hybrid assembler (metaspades or metaflye) can be enabled.
+    metaflye:
+      additionalParams: " -i 1 "
+      quality: " --nano-raw "
+    # minimap index and mapping of the Nanopore reads for racon
+    minimap:
+      additionalParams:
+        minimap_index: " "
+        minimap: " "
+    racon:
+      additionalParams: " "
+    medaka:
+      model: "r941_min_high_g303"
+      additionalParams: " "
+    # bwa-mem2 index and mapping of the Illumina reads for pilon
+    bwa2:
+      additionalParams:
+        bwa2_index: " "
+        bwa2_mem: " "
+    pilon:
+      additionalParams: " "
+  # --8<-- [end:assemblyHybrid]
+  # --8<-- [start:binningHybrid]
+  binningHybrid:
+    bwa2:
+      additionalParams:
+        bwa2: " "
+        # samtools flags are used to filter resulting bam file
+        samtoolsView: " -F 3584 "
+    minimap:
+      additionalParams:
+        minimap: " "
+        # samtools flags are used to filter resulting bam file
+        samtoolsView: " -F 3584 "
+    # Coverage (abundance) of hybrid samples is computed on the Illumina mapping only
+    contigsCoverage:
+      additionalParams: " --min-covered-fraction 0 --min-read-percent-identity 100 --min-read-aligned-percent 100 "
+    # SemiBin2 uses the Illumina and the Nanopore mapping as separate coverage columns.
+    # Only one hybrid binner (metabat or semibin2) can be enabled.
+    # SemiBin2 recommends the long-read mode for hybrid data.
+    semibin2:
+      additionalParams: " --sequencing-type long_read "
+  # --8<-- [end:binningHybrid]
+resources:
+  highmemLarge:
+    cpus: 28
+    memory: 230
+  highmemMedium:
+    cpus: 14
+    memory: 113
+  large:
+    cpus: 28
+    memory: 58
+  medium:
+    cpus: 14
+    memory: 29
+  small:
+    cpus: 7
+    memory: 14
+  tiny:
+    cpus: 1
+    memory: 1

@@ -126,6 +126,73 @@ steps:
         featureGeneration: " "
         training: " "
         binning: " "
+  assemblyHybrid:
+    # Hybrid assembly of Illumina and Nanopore reads with metaSPAdes.
+    # Only one hybrid assembler (metaspades or metaflye) can be enabled.
+    metaspades:
+      additionalParams: " "
+      fastg: true
+    # Alternative: metaFlye assembly of the Nanopore reads with optional polishing steps
+    # (racon -> medaka -> pilon). Every polishing step can be omitted.
+    # metaflye:
+    #   additionalParams: " -i 1 "
+    #   quality: " --nano-raw "
+    # minimap:
+    #   additionalParams:
+    #     minimap_index: " "
+    #     minimap: " "
+    # racon:
+    #   additionalParams: " "
+    # medaka:
+    #   model: "r941_min_high_g303"
+    #   additionalParams: " "
+    # bwa2:
+    #   additionalParams:
+    #     bwa2_index: " "
+    #     bwa2_mem: " "
+    # pilon:
+    #   additionalParams: " "
+  binningHybrid:
+    bwa2:
+      additionalParams: 
+        bwa2: " "
+        # samtools flags are used to filter resulting bam file
+        samtoolsView: " -F 3584 " 
+    minimap:
+      additionalParams: 
+        minimap: " "
+        # samtools flags are used to filter resulting bam file
+        samtoolsView: " -F 3584 " 
+    # Coverage (abundance) of hybrid samples is computed on the Illumina mapping only
+    contigsCoverage:
+      additionalParams: " --min-covered-fraction 0 --min-read-percent-identity 100 --min-read-aligned-percent 100 "
+    # The Illumina and the Nanopore mapping are both used for binning.
+    # Only one hybrid binner (metabat or semibin2) can be enabled.
+    metabat:
+      # Set --seed positive numbers to reproduce the result exactly. Otherwise, random seed will be set each time.
+      additionalParams: " --seed 234234  "
+    # Alternative binner. SemiBin2 recommends the long-read mode for hybrid data.
+    # semibin2:
+    #   additionalParams: " --sequencing-type long_read "
+  multiBinningHybrid:
+    bwa2:
+      additionalParams: 
+        bwa2: " "
+        # samtools flags are used to filter resulting bam file
+        samtoolsView: " -F 3584 " 
+    minimap:
+      additionalParams: 
+        minimap: " "
+        # samtools flags are used to filter resulting bam file
+        samtoolsView: " -F 3584 " 
+    # Coverage (abundance) of hybrid samples is computed on the Illumina mapping only
+    contigsCoverage:
+      additionalParams: " --min-covered-fraction 0 --min-read-percent-identity 100 --min-read-aligned-percent 100 "
+    semibin2:
+      additionalParams: 
+        featureGeneration: " "
+        training: " "
+        binning: " "
   magAttributes:
     # gtdbtk classify_wf
     # --min_af minimum alignment fraction to assign genome to a species cluster (0.5)

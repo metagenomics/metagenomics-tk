@@ -1,0 +1,3 @@
+SAMPLE	ONT	READS1	READS2	MULTI_BINNING_GROUP
+hybrid_test_biogas_1	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/real_ont_r9.fastq.gz	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/real_illumina_R1.fastq.gz	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/real_illumina_R2.fastq.gz	group1
+hybrid_test_biogas_2	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/real_ont_2_r9.fastq.gz	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/real_illumina_2_R1.fastq.gz	https://openstack.cebitec.uni-bielefeld.de:8080/swift/v1/hybrid_test_data/real_illumina_2_R2.fastq.gz	group1
