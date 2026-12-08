@@ -3,7 +3,7 @@ include { wSaveSettingsList } from '../config/module'
 include { pDumpLogs } from '../utils/processes'
 include { pCovermContigsCoverage as pCovermContigsCoverage; 
           pCovermContigsCoverage as pCovermContigsCoverageONT;
-	  pBowtie2; pMinimap2; pBwa; pBwa2; pSamtoolsMerge} from '../binning/processes'
+	  pBowtie2; pMinimap2; pBwa; pBwa2} from '../binning/processes'
 
 include { pPlaton as pPlatonCircular; \
           pPlaton as pPlatonLinear; \
@@ -102,8 +102,7 @@ workflow wPlasmidsPath {
 
          DATASET_IDX = 0
          wSaveSettingsList(samplesContigs | map { it -> it[DATASET_IDX] })
-         _wPlasmids(samplesContigs, Channel.empty(), Channel.empty(), Channel.empty(), Channel.empty(), \
-		Channel.empty(), Channel.empty())
+         _wPlasmids(samplesContigs, Channel.empty(), Channel.empty(), Channel.empty(), Channel.empty())
 }
 
 
@@ -114,11 +113,8 @@ workflow wPlasmidsList {
        illuminaReads
        ontReads
        ontMedianQuality
-       hybridReads            // [SAMPLE, ONT_READS, PAIRED_READS, SINGLE_READS]
-       hybridMedianQuality    // [SAMPLE, MEDIAN_QUALITY]
      main:
-       _wPlasmids(samplesContigs, assemblyGraph, illuminaReads, ontReads, ontMedianQuality, \
-		hybridReads, hybridMedianQuality)
+       _wPlasmids(samplesContigs, assemblyGraph, illuminaReads, ontReads, ontMedianQuality)
     emit:
       newPlasmids = _wPlasmids.out.newPlasmids
       newPlasmidsStats = _wPlasmids.out.newPlasmidsStats
@@ -318,25 +314,11 @@ workflow _runCircularAnalysis {
        illuminaReads
        ontReads
        ontMedianQuality
-       hybridReads            // [SAMPLE, ONT_READS, PAIRED_READS, SINGLE_READS]
-       hybridMedianQuality    // [SAMPLE, MEDIAN_QUALITY]
     main:
        // search for new plasmids
        assemblyGraph | pSCAPP
 
        SAMPLE_IDX = 0
-
-       // Hybrid samples: Illumina reads are mapped with the short read mappers, Nanopore reads with minimap.
-       hybridReads | map { sample, ont, paired, single -> [sample, paired, single] } \
-	| mix(illuminaReads) | set { allIlluminaReads }
-       hybridReads | map { sample, ont, paired, single -> [sample, ont] } \
-	| mix(ontReads) | set { allOntReads }
-
-       // Sample type (hybrid or not) of all samples that are mapped with a short read mapper or minimap
-       illuminaReads | map { it -> [it[SAMPLE_IDX], false] } \
-	| mix(hybridReads | map { it -> [it[SAMPLE_IDX], true] }) | set { illuminaSampleTypes }
-       ontReads | map { it -> [it[SAMPLE_IDX], false] } \
-	| mix(hybridReads | map { it -> [it[SAMPLE_IDX], true] }) | set { ontSampleTypes }
        BIN_IDX = 1
        DO_NOT_ESTIMATE_IDENTITY = "-1"
 
@@ -351,56 +333,33 @@ workflow _runCircularAnalysis {
 	Channel.value([params.modules.plasmids, \
 	"SCAPP/readMapping/bowtie", params.steps?.plasmid?.SCAPP?.additionalParams?.bowtie, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewBowtie, \
-	false]), pSCAPP.out.plasmids | join(allIlluminaReads))
+	false]), pSCAPP.out.plasmids | join(illuminaReads))
 
        pBwa(Channel.value(params.steps.containsKey("plasmid") && params.steps.plasmid?.containsKey("SCAPP") \
 		&& params.steps?.plasmid?.SCAPP?.additionalParams.containsKey("bwa")), \
 	Channel.value([params.modules.plasmids, \
 	"SCAPP/readMapping/bwa", params.steps?.plasmid?.SCAPP?.additionalParams?.bwa, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewBwa, \
-	false]), pSCAPP.out.plasmids | join(allIlluminaReads))
+	false]), pSCAPP.out.plasmids | join(illuminaReads))
 
        pBwa2(Channel.value(params.steps.containsKey("plasmid") && params.steps.plasmid?.containsKey("SCAPP") \
 		&& params.steps?.plasmid?.SCAPP?.additionalParams.containsKey("bwa2")), \
 	Channel.value([params.modules.plasmids, \
 	"SCAPP/readMapping/bwa2", params.steps?.plasmid?.SCAPP?.additionalParams?.bwa2, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewBwa2, \
-	false]), pSCAPP.out.plasmids | join(allIlluminaReads))
+	false]), pSCAPP.out.plasmids | join(illuminaReads))
 
        pMinimap2(Channel.value(params.steps.containsKey("plasmid") && params?.steps?.plasmid.containsKey("SCAPP")), \
 	Channel.value([params.modules.plasmids, \
         "SCAPP/readMapping/minimap", params.steps?.plasmid?.SCAPP?.additionalParams?.minimap, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewMinimap, false]), \
-       pSCAPP.out.plasmids | join(allOntReads))
+       pSCAPP.out.plasmids | join(ontReads))
 
-       pBowtie2.out.mappedReads | mix(pBwa.out.mappedReads, pBwa2.out.mappedReads) | set { mappedIlluminaReads }
-
-       // Split alignments into hybrid and non-hybrid samples.
-       // The sample type channels contain every sample, so the join does not need to wait for all samples.
-       IS_HYBRID_IDX = 2
-       mappedIlluminaReads | join(illuminaSampleTypes, by: SAMPLE_IDX) \
-	| branch { hybrid: it[IS_HYBRID_IDX]
-	           other: true } | set { illuminaMappings }
-
-       pMinimap2.out.mappedReads | join(ontSampleTypes, by: SAMPLE_IDX) \
-	| branch { hybrid: it[IS_HYBRID_IDX]
-	           other: true } | set { ontMappings }
-
-       // Hybrid samples: combine both BAMs. The coverage of the merged BAM is computed
-       // with the ONT settings, since the Illumina settings would filter out most ONT reads.
-       // Format: [SAMPLE, ONT_BAM, ILLUMINA_BAM]
-       ontMappings.hybrid | map { sample, bam, isHybrid -> [sample, bam] } \
-	| join(illuminaMappings.hybrid | map { sample, bam, isHybrid -> [sample, bam] }, by: SAMPLE_IDX) \
-	| set { hybridMappings }
-
-       pSamtoolsMerge(Channel.value(true), Channel.value([params.modules.plasmids, "SCAPP/samtoolsMerge"]), hybridMappings)
-
-       illuminaMappings.other | map { sample, bam, isHybrid -> [sample, bam] } \
+       pBowtie2.out.mappedReads | mix(pBwa.out.mappedReads, pBwa2.out.mappedReads) \
 	| combine(Channel.value(DO_NOT_ESTIMATE_IDENTITY)) | set { covermInput }
 
-       ontMappings.other | map { sample, bam, isHybrid -> [sample, bam] } \
-	| mix(pSamtoolsMerge.out.combinedBAM) \
-	| join(ontMedianQuality | mix(hybridMedianQuality), by: SAMPLE_IDX) | set { covermInputONT }
+       pMinimap2.out.mappedReads | join(ontMedianQuality, by: SAMPLE_IDX) \
+	| set { covermInputONT }
 
        pCovermContigsCoverage(Channel.value(true), Channel.value([params?.modules?.plasmids \
 	,"SCAPP/coverage", params?.steps?.plasmid?.SCAPP?.additionalParams?.coverm]), covermInput) 
@@ -463,13 +422,10 @@ workflow _wPlasmids {
        illuminaReads
        ontReads
        ontMedianQuality
-       hybridReads            // [SAMPLE, ONT_READS, PAIRED_READS, SINGLE_READS]
-       hybridMedianQuality    // [SAMPLE, MEDIAN_QUALITY]
      main:
        _runNonPlasmidAssemblyAnalysis(samplesContigs)
 
-       _runCircularAnalysis(assemblyGraph, illuminaReads, ontReads, ontMedianQuality, \
-		hybridReads, hybridMedianQuality)
+       _runCircularAnalysis(assemblyGraph, illuminaReads, ontReads, ontMedianQuality)
     
        _runNonPlasmidAssemblyAnalysis.out.plasmids \
 	| mix(_runCircularAnalysis.out.plasmids) | set { allPlasmids } 

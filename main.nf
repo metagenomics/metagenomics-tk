@@ -847,10 +847,9 @@ workflow wFullPipeline {
     wSaveSettingsList(inputSamples | map { it -> it.SAMPLE })
 
     MAX_KMER = 0
-    // Hybrid reads are passed separately in the format [SAMPLE, ONT_READS, PAIRED_READS, SINGLE_READS]
+    // Hybrid samples are treated like Illumina samples (plasmid coverage is based on the Illumina reads only).
     wPlasmidsList(bins | mix(notBinnedContigs), fastg | mix(gfa | combine(Channel.value(MAX_KMER))) | join(mapping) \
-	,illumina.readsPairSingle, ont.reads, ont.medianQuality, \
-	hybrid.readsONT | join(hybrid.readsPairSingle), hybrid.medianQuality)
+	,illumina.readsPairSingle | mix(hybrid.readsPairSingle), ont.reads, ont.medianQuality)
 
     ont.bins | mix(illumina.bins) | mix(hybrid.bins) | set {generatedBinsFiles}
 
