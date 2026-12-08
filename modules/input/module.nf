@@ -546,10 +546,25 @@ workflow _wHybridReadsFiles {
          READS1_IDX=2
          READS2_IDX=3
 
-         channel.from([names, ont, r1, r2].transpose())
-             | map { sample -> [SAMPLE:sample[SAMPLE_IDX], ONT:file(sample[ONT_IDX]), \
-                                READS1:file(sample[READS1_IDX]), READS2:file(sample[READS2_IDX])] }
-             | set { fastqs }
+         MULTI_BINNING_GROUP_IDX=4
+
+         if(params.input.hybrid.containsKey("binGroup")){
+             def binGroup = params.input.hybrid.binGroup.tokenize(' ')
+             if (binGroup.size() != names.size()) {
+                 error "Mismatch detected: --input.hybrid.names and --input.hybrid.binGroup should have the same number of values."
+             }
+
+             channel.from([names, ont, r1, r2, binGroup].transpose())
+                 | map { sample -> [SAMPLE:sample[SAMPLE_IDX], ONT:file(sample[ONT_IDX]), \
+                                    READS1:file(sample[READS1_IDX]), READS2:file(sample[READS2_IDX]), \
+                                    MULTI_BINNING_GROUP:sample[MULTI_BINNING_GROUP_IDX]] }
+                 | set { fastqs }
+         } else {
+             channel.from([names, ont, r1, r2].transpose())
+                 | map { sample -> [SAMPLE:sample[SAMPLE_IDX], ONT:file(sample[ONT_IDX]), \
+                                    READS1:file(sample[READS1_IDX]), READS2:file(sample[READS2_IDX])] }
+                 | set { fastqs }
+         }
        emit:
          fastqs
 }
@@ -705,8 +720,10 @@ workflow _wSetCoBinningMetadata {
 
         // Set the number of samples per group in every sample array
         // by setting the variables DO_MULTI_BINNING_GROUP, MULTI_BINNING_GROUP_COUNT and MULTI_BINNING_GROUP.
+        // Samples are grouped by sequencing type and group, since every type is binned separately
+        // and the group size must only count samples of the same type.
         sampleType.coBinning
-            | map { sample -> [sample["MULTI_BINNING_GROUP"], sample] }
+            | map { sample -> [[sample.TYPE, sample["MULTI_BINNING_GROUP"]], sample] }
             | groupTuple(by: GROUP_IDX, remainder: true)
             | map { group_id, samples_list -> setCoBinning(group_id, samples_list) }
             | map { sample ->  sample[SAMPLE_LIST_IDX] } | flatten  | branch { sample -> 
@@ -869,18 +886,7 @@ workflow wInputFile {
     }
 
     // Set co-binning specific metadata such as which samples should be co-binned.
-    // Hybrid samples are excluded since multi-sample binning is not supported for them.
-    fastqs | _wSetCoBinningMetadata
-
-    // Hybrid samples are always binned individually.
-    hybridChannel \
-        | filter { sample -> sample.MULTI_BINNING_GROUP } \
-        | view { sample -> "WARNING: Multi-sample binning is not supported for hybrid samples, " \
-                         + "sample ${sample.SAMPLE} will be binned individually." }
-
-    hybridChannel \
-        | map { sample -> sample + [DO_MULTI_BINNING_GROUP: false, MULTI_BINNING_GROUP_COUNT: null, MULTI_BINNING_GROUP: null] } \
-        | set { hybridSamples }
+    fastqs | mix(hybridChannel) | _wSetCoBinningMetadata
   emit:
-    data = _wSetCoBinningMetadata.out.samples | mix(hybridSamples)
+    data = _wSetCoBinningMetadata.out.samples
 }

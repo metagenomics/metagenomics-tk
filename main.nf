@@ -14,6 +14,7 @@ include { wMultiBinningShortReadList;
   wMultiBinningLongReadList; wMultiBinningShortReadFile; wMultiBinningLongReadFile; } from './modules/binning/multiBinning'
 include { wLongReadBinningList; wOntBinningFile; } from './modules/binning/ontBinning'
 include { wHybridBinningList } from './modules/binning/hybridBinning'
+include { wMultiBinningHybridList } from './modules/binning/multiBinningHybrid'
 include { wEMGBList; _wExportPipeline } from './modules/export/emgb'
 include { wMagAttributesFile; \
 	wMagAttributesList as wMagAttributesList; \
@@ -273,13 +274,17 @@ workflow _wFindSamplesHybrid {
    main:
     // get hybrid bins
     Pattern binsHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/.*/.*_bin.*.fa$')
-    sraFiles | filter({ sra, path -> binsHybridPattern.matcher(path.toString()).matches()}) \
+    Pattern multiBinsHybridPattern = Pattern.compile('.*/multiBinningHybrid/' + params.modules.multiBinningHybrid.version.major + '..*/.*/.*_bin.*.fa$')
+    sraFiles | filter({ sra, path -> binsHybridPattern.matcher(path.toString()).matches() \
+        || multiBinsHybridPattern.matcher(path.toString()).matches()}) \
      | map{ sra,f -> [SAMPLE:sra, PATH: getPath(f), BIN_ID:file(f).name] } \
      | set{ hybridBins }
 
     // get hybrid binning stats
     Pattern hybridBinsStatsPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/.*/.*_bins_stats.tsv$')
-    sraFiles | filter({ sra, path -> hybridBinsStatsPattern.matcher(path.toString()).matches()}) \
+    Pattern hybridMultiBinsStatsPattern = Pattern.compile('.*/multiBinningHybrid/' + params.modules.multiBinningHybrid.version.major + '..*/.*/.*_bins_stats.tsv$')
+    sraFiles | filter({ sra, path -> hybridBinsStatsPattern.matcher(path.toString()).matches() \
+        || hybridMultiBinsStatsPattern.matcher(path.toString()).matches()}) \
      | splitCsv(header: true, sep: '\t') | map { sra, bins -> bins } | set{ hybridBinStats }
 
    emit:
@@ -366,7 +371,7 @@ workflow wAggregatePipeline {
 
     _wFindSamplesONT(binningONT)
 
-    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningHybrid])} | _wFindSamplesHybrid
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningHybrid, params.modules.multiBinningHybrid])} | _wFindSamplesHybrid
 
     // Hybrid samples (detected by their hybrid assembly output) are only represented by their
     // Illumina reads in the read mapping. Their Nanopore reads are therefore removed.
@@ -452,7 +457,7 @@ workflow _wAggregate {
      if (params?.steps?.dereplication?.useOnlyBinRefinement) {
         // Nanopore and hybrid bins are not refined (only one binner each), so they are always kept.
         binsStats = binsStats.filter { it.PATH.toString().contains("magscot") || it.PATH.toString().contains("binningONT") \
-           || it.PATH.toString().contains("binningHybrid") }
+           || it.PATH.toString().contains("binningHybrid") || it.PATH.toString().contains("multiBinningHybrid") }
      }
 
      wDereplicateList(binsStats)
@@ -731,6 +736,7 @@ workflow _wProcessOnt {
 workflow _wProcessHybrid {
     take:
       reads
+      binningLabels
     main:
       //Illumina QC:
       illuminaReads = reads  | map { it -> [ it.SAMPLE, it.READS1, it.READS2 ]}
@@ -751,17 +757,75 @@ workflow _wProcessHybrid {
       wHybridAssemblyList(combinedReads)
 
       //Run Binning:
-      wHybridBinningList(wHybridAssemblyList.out.contigs, combinedReads)
+      // Samples of a multi binning group are co-binned if multiBinningHybrid is enabled,
+      // otherwise they are binned individually.
+      runMultiBinning = params.steps.containsKey("multiBinningHybrid")
+
+      if(!runMultiBinning) {
+        binningLabels \
+          | filter { _sample, _group, isMultiSample, _groupCount -> isMultiSample } \
+          | view { sample, _group, _isMultiSample, _groupCount -> "WARNING: multiBinningHybrid is not enabled, " \
+                + "hybrid sample ${sample} will be binned individually." }
+      }
+
+      // [SAMPLE, ONT, PAIRED, UNPAIRED, MEDIAN QUALITY, CONTIGS, GROUP, IS MULTI SAMPLE, GROUP COUNT]
+      HYBRID_GROUP_IDX = 6
+      HYBRID_GROUP_COUNT_IDX = 8
+      combinedReads \
+        | join(wHybridAssemblyList.out.contigs) \
+        | join(binningLabels) \
+        | branch { _sample, _ont, _paired, _unpaired, _quality, _contigs, _group, isMultiSample, _groupCount ->
+            singleSample: !runMultiBinning || !isMultiSample
+            multiSample: true
+        } | set { sampleType }
+
+      // Check the number of samples per group, because certain samples may fail during QC or assembly.
+      // If there is more than one sample left then go on to multi binning, otherwise continue with single binning.
+      sampleType.multiSample \
+        | map { sample -> tuple(groupKey(sample[HYBRID_GROUP_IDX], sample[HYBRID_GROUP_COUNT_IDX]), sample) } \
+        | groupTuple(remainder: true) \
+        | branch { _group, samples ->
+            singleSample: samples.size() == 1
+            multiSample: samples.size() > 1
+        } | set { checkedSamples }
+
+      // The group size is set to the number of samples that are left, so that later grouping steps do not wait for failed samples.
+      checkedSamples.multiSample \
+        | flatMap { _group, samples -> samples.collect { sample -> sample.take(HYBRID_GROUP_COUNT_IDX) + [samples.size()] } } \
+        | multiMap { sample, ont, paired, unpaired, quality, contigs, group, _isMultiSample, groupCount ->
+            contigs: [sample, contigs]
+            reads: [sample, ont, paired, unpaired, quality]
+            binningLabels: [sample, group, groupCount]
+        } | set { multiSamplesInput }
+
+      sampleType.singleSample \
+        | mix(checkedSamples.singleSample | flatMap { _group, samples -> samples }) \
+        | multiMap { sample, ont, paired, unpaired, quality, contigs, _group, _isMultiSample, _groupCount ->
+            contigs: [sample, contigs]
+            reads: [sample, ont, paired, unpaired, quality]
+        } | set { singleSampleInput }
+
+      wHybridBinningList(singleSampleInput.contigs, singleSampleInput.reads)
+
+      wMultiBinningHybridList(multiSamplesInput.contigs, multiSamplesInput.reads, multiSamplesInput.binningLabels)
+
+      wHybridBinningList.out.notBinnedContigs | mix(wMultiBinningHybridList.out.notBinnedContigs) | set { notBinnedContigs }
+      wHybridBinningList.out.bins | mix(wMultiBinningHybridList.out.bins) | set { bins }
+      wHybridBinningList.out.binsStats | mix(wMultiBinningHybridList.out.binsStats) | set { binsStats }
+      wHybridBinningList.out.mapping | mix(wMultiBinningHybridList.out.mapping) | set { mapping }
+      wHybridBinningList.out.unmappedReads | mix(wMultiBinningHybridList.out.unmappedReads) | set { unmappedReads }
+      wHybridBinningList.out.contigCoverage | mix(wMultiBinningHybridList.out.contigCoverage) | set { contigCoverage }
+      wHybridBinningList.out.binContigMapping | mix(wMultiBinningHybridList.out.binContigMapping) | set { binContigMapping }
 
     emit:
       contigs = wHybridAssemblyList.out.contigs
-      notBinnedContigs = wHybridBinningList.out.notBinnedContigs 
-      bins = wHybridBinningList.out.bins 
-      binsStats = wHybridBinningList.out.binsStats
-      mapping = wHybridBinningList.out.mapping
-      unmappedReads = wHybridBinningList.out.unmappedReads
-      contigCoverage = wHybridBinningList.out.contigCoverage
-      binContigMapping = wHybridBinningList.out.binContigMapping
+      notBinnedContigs = notBinnedContigs
+      bins = bins
+      binsStats = binsStats
+      mapping = mapping
+      unmappedReads = unmappedReads
+      contigCoverage = contigCoverage
+      binContigMapping = binContigMapping
       combinedReads = combinedReads
       readsPair = wShortReadQualityControlList.out.readsPair
       readsSingle = wShortReadQualityControlList.out.readsSingle
@@ -812,7 +876,9 @@ workflow wFullPipeline {
     ont = _wProcessOnt(nanoporeSamples | map { it -> [ it.SAMPLE, it.READS ]},
     nanoporeSamples | map { it -> [ it.SAMPLE, it.MULTI_BINNING_GROUP, it.DO_MULTI_BINNING_GROUP, it.MULTI_BINNING_GROUP_COUNT]})
 
-    hybrid = _wProcessHybrid(inputSamples | filter({ sample -> sample.TYPE == 'HYBRID' }))
+    inputSamples | filter({ sample -> sample.TYPE == 'HYBRID' }) | set { hybridSamples }
+    hybrid = _wProcessHybrid(hybridSamples,
+    hybridSamples | map { it -> [ it.SAMPLE, it.MULTI_BINNING_GROUP, it.DO_MULTI_BINNING_GROUP, it.MULTI_BINNING_GROUP_COUNT]})
 
     ont.binsStats | mix(illumina.binsStats) | mix (hybrid.binsStats) | set { binsStats }
 

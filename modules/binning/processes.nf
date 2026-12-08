@@ -559,7 +559,8 @@ process pSemiBin2GenerateSequenceFeatures {
 
     input:
     val(semibinParams)
-    tuple val(group), path(bam), path(contigs) 
+    // Hybrid samples provide an Illumina and a Nanopore BAM file with the same name per sample.
+    tuple val(group), path(bam, stageAs: "mapping*/*"), path(contigs) 
 
     output:
     tuple val("${group}"), file("output"), file("feature_generation.tar.gz"), optional: true, emit: features
@@ -862,6 +863,8 @@ workflow _wMultiBinningSemiBin2 {
         | combine(mapping, by: SAMPLE_IDX)
         | map { _sample, group, groupSize, bam -> tuple( groupKey(group, groupSize), bam ) }
         | groupTuple(remainder: true)
+        // A sample can provide more than one BAM file (e.g. hybrid samples).
+        | map { group, bams -> [group, bams.flatten()] }
         | join(concatContigs)
         | set { semibin2FeatureGenerationInput }
 

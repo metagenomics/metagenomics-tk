@@ -152,7 +152,7 @@ workflow _wExportPipeline {
         | set { multiBinningONTFiles }
 
     // Hybrid binning files are kept separately, because the bin refinement (magscot) filter only applies to Illumina.
-    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningHybrid])} \
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningHybrid, params.modules.multiBinningHybrid])} \
         | set { binningHybridFiles }
 
     binningFilesIllumina 
@@ -191,7 +191,9 @@ workflow _wExportPipeline {
      | set{ multiBinningONTBins }
 
     Pattern binsHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/.*/.*_bin.*.fa$')
-    binningHybridFiles | filter({ sra, path -> binsHybridPattern.matcher(path.toString()).matches()}) \
+    Pattern multiBinsHybridPattern = Pattern.compile('.*/multiBinningHybrid/' + params.modules.multiBinningHybrid.version.major + '..*/.*/.*_bin.*.fa$')
+    binningHybridFiles | filter({ sra, path -> binsHybridPattern.matcher(path.toString()).matches() \
+        || multiBinsHybridPattern.matcher(path.toString()).matches()}) \
      | set{ hybridBins }
 
     Pattern binsONTPattern = Pattern.compile('.*/binningONT/' + params.modules.binningONT.version.major + '..*/.*/.*_bin.*.fa$')
@@ -310,7 +312,9 @@ workflow _wExportPipeline {
 
     // Hybrid samples: only the Illumina mapping is exported, as in wFullPipeline.
     Pattern mappingHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/illuminaMapping/.*.bam$')
-    binningHybridFiles | filter({ sra, path -> mappingHybridPattern.matcher(path.toString()).matches()}) \
+    Pattern multiMappingHybridPattern = Pattern.compile('.*/multiBinningHybrid/' + params.modules.multiBinningHybrid.version.major + '..*/illuminaMapping/.*.bam$')
+    binningHybridFiles | filter({ sra, path -> mappingHybridPattern.matcher(path.toString()).matches() \
+        || multiMappingHybridPattern.matcher(path.toString()).matches()}) \
      | set{ hybridMapping }
 
     illuminaMapping 
