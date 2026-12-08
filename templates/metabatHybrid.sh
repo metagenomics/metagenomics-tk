@@ -1,7 +1,17 @@
 shopt -s nullglob
 
 # Run metabat
-jgi_summarize_bam_contig_depths --outputDepth coverage.txt *.bam
+# Nanopore reads are less accurate than Illumina reads. The depth of each mapping is therefore computed with its own
+# identity threshold: Illumina with the default (97), Nanopore derived from the median read quality.
+jgi_summarize_bam_contig_depths --outputDepth illuminaDepth.txt illuminaMapping.bam
+jgi_summarize_bam_contig_depths ${ontPercentIdentity} --outputDepth ontDepth.txt ontMapping.bam
+
+# Combine both tables in the format of a single multi-BAM run:
+# contigName, contigLen, totalAvgDepth (sum of both depths), Illumina depth + variance, Nanopore depth + variance
+awk 'BEGIN { FS = OFS = "\\t" }
+     NR == FNR { ontDepth[\$1] = \$3; ont[\$1] = \$4 OFS \$5; next }
+     FNR == 1  { print \$1, \$2, \$3, \$4, \$5, "ontMapping.bam", "ontMapping.bam-var"; next }
+     { print \$1, \$2, \$3 + ontDepth[\$1], \$4, \$5, ont[\$1] }' ontDepth.txt illuminaDepth.txt > coverage.txt
 metabat2 -i ${contigs} -a coverage.txt -o bins/bin -t ${task.cpus} ${params.steps.binningHybrid.metabat.additionalParams}
 
 # Create temporary directory

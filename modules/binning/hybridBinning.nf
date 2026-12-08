@@ -13,7 +13,7 @@ process pMetabatHybrid {
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metabat", params.modules.binningHybrid, filename) }
 
     input:
-      tuple val(sample), path(contigs, stageAs: 'contigs.fasta'), path(ontBam, stageAs: 'ontMapping.bam'), path(illuminaBam, stageAs: 'illuminaMapping.bam')
+      tuple val(sample), path(contigs, stageAs: 'contigs.fasta'), path(ontBam, stageAs: 'ontMapping.bam'), path(illuminaBam, stageAs: 'illuminaMapping.bam'), val(medianQuality)
 
     output:
       tuple val("${sample}"), path("${sample}_bin.*.fa", arity: '0..*'), emit: bins
@@ -22,8 +22,9 @@ process pMetabatHybrid {
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
 
-    //TODO: estimate quality like in ONT binning?
     script:
+      // The identity threshold for the Nanopore depth is derived from the median read quality (as in the ONT binning).
+      ontPercentIdentity = "--percentIdentity=" + Utils.getMappingIdentityParam(Double.parseDouble(medianQuality))
       template 'metabatHybrid.sh'
 }
 
@@ -52,10 +53,12 @@ workflow _wHybridBinning {
     ONT_IDX = 1
     PAIRED_END_IDX = 2
     UNPAIRED_END_IDX = 3
+    ONT_MEDIAN_QUALITY_IDX = 4
     DO_NOT_ESTIMATE_QUALITY = "-1"
     
     illuminaReads = combinedReads | map {it -> [it[SAMPLE_IDX], it[PAIRED_END_IDX], it[UNPAIRED_END_IDX]] }
     ontReads = combinedReads | map {it -> [it[SAMPLE_IDX], it[ONT_IDX]] }
+    medianQuality = combinedReads | map {it -> [it[SAMPLE_IDX], it[ONT_MEDIAN_QUALITY_IDX]] }
     
     //1) Run BWA2 mapping    
     bwaInput = contigs | join(illuminaReads, by: SAMPLE_IDX) 
@@ -86,7 +89,7 @@ workflow _wHybridBinning {
     notBinned = channel.empty()
     binContigMapping = channel.empty()
     if(params.steps?.binningHybrid?.containsKey("metabat")) {
-      metabatInput = contigs | join(pMinimap2.out.mappedReads) | join(pBwa2.out.mappedReads)
+      metabatInput = contigs | join(pMinimap2.out.mappedReads) | join(pBwa2.out.mappedReads) | join(medianQuality)
       pMetabatHybrid(metabatInput)
       pMetabatHybrid.out.bins | set { bins }
       pMetabatHybrid.out.notBinned | set { notBinned }
