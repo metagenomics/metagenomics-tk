@@ -13,7 +13,9 @@ def timestamp = new java.util.Date().format( 'YYYYMMdd-HHmmss-SSS')
 */
 process pMetaflyeHybrid {
 
-    label 'highmemLarge'
+    memory { Utils.getMemoryResources(params.resources.highmemLarge, "${sample}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemLarge, "${sample}", task.attempt, params.resources) }
 
     tag "Sample: $sample"
 
@@ -58,7 +60,9 @@ process pMetaflyeHybrid {
 
 process pMetaspadesHybrid {
 
-    label 'highmemLarge'
+    memory { Utils.getMemoryResources(params.resources.highmemLarge, "${sample}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemLarge, "${sample}", task.attempt, params.resources) }
 
     tag "$sample"
 
@@ -146,7 +150,6 @@ process pMapMinimap2ONT {
 
     container "${params.samtools_bwa_image}"
 
-
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "minimap", params.modules.assemblyHybrid, filename) }, \
         pattern: "{**.out,**.err,**.log,**.sh}"
 
@@ -178,7 +181,6 @@ process pRacon {
 
     container "${params.racon_image}"
 
-
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "racon", params.modules.assemblyHybrid, filename) }
 
     input:
@@ -208,7 +210,6 @@ process pMedaka {
 
     container "${params.medaka_image}"
 
-
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "medaka", params.modules.assemblyHybrid, filename) }
 
     input:
@@ -236,10 +237,11 @@ process pMedaka {
  * Runs pilon for polishing an assembly using Illumina reads
  */
 process pPilon {
-    label 'highmemMedium'
+    memory { Utils.getMemoryResources(params.resources.highmemMedium, "${sample}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.highmemMedium, "${sample}", task.attempt, params.resources) }
 
     container "${params.pilon_image}"
-
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "pilon", params.modules.assemblyHybrid, filename) }
 
@@ -249,10 +251,12 @@ process pPilon {
     output:
       tuple val("${sample}"), path("pilon.fasta.gz"), emit: contigs
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
-    //TODO: memory of label should go in here, not fixed value
+
     script:
+      // Leave 10% of the task memory for JVM overhead outside of the heap.
+      javaHeap = (task.memory.toGiga() * 0.9) as int
       """
-      pilon -Xmx100g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output pilon
+      pilon -Xmx${javaHeap}g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output pilon
       gzip pilon.fasta
       """
 }
