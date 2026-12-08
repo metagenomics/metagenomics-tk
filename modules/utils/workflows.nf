@@ -62,7 +62,7 @@ workflow _wGetAssemblyFiles {
     // The polishing order is fixed (racon -> medaka -> pilon), so the last existing step holds the final contigs.
     SAMPLE_IDX = 0
     Pattern assemblyHybridPattern = Pattern.compile('.*/assemblyHybrid/' + params.modules.assemblyHybrid.version.major \
-	+ '..*/(metaspadesHybrid/.*_contigs.fa.gz|metaflye/.*_contigs.fa.gz|racon/racon_polished.fasta.gz|medaka/medaka/consensus.fasta.gz|pilon/pilon.fasta.gz)$')
+	+ '..*/(metaspadesHybrid/.*_contigs.fa.gz|metaflye/.*_contigs.fa.gz|racon/.*_racon.fa.gz|medaka/.*_medaka.fa.gz|pilon/.*_pilon.fa.gz)$')
     def hybridAssemblyRank = { path -> ['/pilon/': 3, '/medaka/': 2, '/racon/': 1].find { dir, rank -> path.toString().contains(dir) }?.value ?: 0 }
     assemblyFiles | filter({ sra, path -> assemblyHybridPattern.matcher(path.toString()).matches()}) \
       | map { sra, f -> [sra, f, hybridAssemblyRank(f)] } \

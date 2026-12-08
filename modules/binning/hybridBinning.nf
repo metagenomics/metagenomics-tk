@@ -101,7 +101,7 @@ workflow _wHybridBinning {
       pMetabatHybrid.out.bins | set { bins }
       pMetabatHybrid.out.notBinned | set { notBinned }
       pMetabatHybrid.out.binContigMapping | set { binContigMapping }
-      binStatisticsToolDir = "metabatHybrid"
+      binStatisticsToolDir = "metabat"
     }
 
     if(runSemibin2) {
@@ -114,7 +114,7 @@ workflow _wHybridBinning {
       pSemiBin2.out.bins | set { bins }
       pSemiBin2.out.notBinned | set { notBinned }
       pSemiBin2.out.binContigMapping | set { binContigMapping }
-      binStatisticsToolDir = "semibin2Hybrid"
+      binStatisticsToolDir = "semibin2"
     }
 
     // Flatten binning outputs per sample and create a map with the 

@@ -191,12 +191,12 @@ process pRacon {
       tuple val(sample), path(reads), path(contigs), path(sam)
 
     output:
-      tuple val("${sample}"), path("racon_polished.fasta.gz"), emit: contigs
+      tuple val("${sample}"), path("${sample}_racon.fa.gz"), emit: contigs
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
       """
-      racon -m 8 -x -6 -g -8 -w 500 -t ${task.cpus} ${params.steps.assemblyHybrid.racon?.additionalParams ?: ""} ${reads} ${sam} ${contigs} | gzip > racon_polished.fasta.gz
+      racon -m 8 -x -6 -g -8 -w 500 -t ${task.cpus} ${params.steps.assemblyHybrid.racon?.additionalParams ?: ""} ${reads} ${sam} ${contigs} | gzip > ${sample}_racon.fa.gz
       """
 }
 
@@ -220,7 +220,7 @@ process pMedaka {
       tuple val(sample), path(reads), path(contigs, stageAs: 'contigs.fasta.gz')
 
     output:
-      tuple val("${sample}"), path("medaka/consensus.fasta.gz"), emit: contigs
+      tuple val("${sample}"), path("${sample}_medaka.fa.gz"), emit: contigs
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
@@ -228,7 +228,7 @@ process pMedaka {
       gunzip contigs.fasta.gz
       medaka_consensus -i ${reads} -d contigs.fasta -o medaka -t ${task.cpus} -m ${params.steps.assemblyHybrid.medaka.model} ${params.steps.assemblyHybrid.medaka?.additionalParams ?: ""}
       gzip contigs.fasta
-      gzip medaka/consensus.fasta
+      gzip -c medaka/consensus.fasta > ${sample}_medaka.fa.gz
       """
 }
 
@@ -253,15 +253,15 @@ process pPilon {
       tuple val(sample), path(reads), path(contigs), path(bam), path(bai)
 
     output:
-      tuple val("${sample}"), path("pilon.fasta.gz"), emit: contigs
+      tuple val("${sample}"), path("${sample}_pilon.fa.gz"), emit: contigs
       tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
     script:
       // Leave 10% of the task memory for JVM overhead outside of the heap.
       javaHeap = (task.memory.toGiga() * 0.9) as int
       """
-      pilon -Xmx${javaHeap}g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output pilon ${params.steps.assemblyHybrid.pilon?.additionalParams ?: ""}
-      gzip pilon.fasta
+      pilon -Xmx${javaHeap}g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output ${sample}_pilon ${params.steps.assemblyHybrid.pilon?.additionalParams ?: ""}
+      gzip -c ${sample}_pilon.fasta > ${sample}_pilon.fa.gz
       """
 }
 
