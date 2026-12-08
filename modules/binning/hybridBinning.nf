@@ -10,8 +10,6 @@ process pMetabatHybrid {
 
     label 'large'
 
-    when params.steps.containsKey("binningHybrid") && params?.steps?.binningHybrid.containsKey("metabat")
-
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metabat", params.modules.binningHybrid, filename) }
 
     input:
@@ -92,10 +90,17 @@ workflow _wHybridBinning {
 
     //4) Run metabat
     //TODO: run with combinedBAM?
-    metabatInput = contigs | join(pMinimap2.out.mappedReads) | join(pBwa2.out.mappedReads) 
-    pMetabatHybrid(metabatInput)
+    bins = channel.empty()
+    notBinned = channel.empty()
+    binContigMapping = channel.empty()
+    if(params.steps?.binningHybrid?.containsKey("metabat")) {
+      metabatInput = contigs | join(pMinimap2.out.mappedReads) | join(pBwa2.out.mappedReads)
+      pMetabatHybrid(metabatInput)
+      pMetabatHybrid.out.bins | set { bins }
+      pMetabatHybrid.out.notBinned | set { notBinned }
+      pMetabatHybrid.out.binContigMapping | set { binContigMapping }
+    }
 
-    pMetabatHybrid.out.bins | set { bins }
     // Flatten metabat outputs per sample and create a map with the 
     // following entries [BIN_ID:bin.name, SAMPLE:sample, PATH:bin]
     bins
@@ -103,7 +108,6 @@ workflow _wHybridBinning {
         | flatMap { it -> createMap(it) }
         | set { binMap }
 
-    pMetabatHybrid.out.notBinned | set { notBinned }
  
     //5)Coverm
     covermMappingInput = mappedONTReads | join(mappedIlluminaReads) | join (medianQuality)
@@ -112,7 +116,7 @@ workflow _wHybridBinning {
 	"contigCoverage", params?.steps?.binningHybrid?.contigsCoverage?.additionalParams]), combinedBAM | join (medianQuality))
     
     //6) Compute bin statistics:
-     pMetabatHybrid.out.binContigMapping | join(combinedBAM, by: SAMPLE_IDX) \
+     binContigMapping | join(combinedBAM, by: SAMPLE_IDX) \
 	| combine(Channel.from("metabatHybrid")) | join(bins, by: SAMPLE_IDX) \
 	| set { metabatBinStatisticsInput }  
      metabatBinStatisticsInput | join(medianQuality, by: SAMPLE_IDX)| set {binStatsInput}
@@ -131,7 +135,7 @@ workflow _wHybridBinning {
     notBinnedContigs = notBinned
     unmappedReads = unmappedReads
     contigCoverage = pCovermContigsCoverage.out.coverage   
-    binContigMapping = pMetabatHybrid.out.binContigMapping
+    binContigMapping = binContigMapping
     illuminaMapping = mappedIlluminaReads
 }
 
