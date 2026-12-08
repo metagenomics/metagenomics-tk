@@ -6,6 +6,8 @@ directly download the sequencing data (See `download` flag.). This allows the da
 as opposed to the usual Nextflow mechanism of downloading input data only on the VM running Nextflow.
 In addition, the quality control module enables the filtering of human reads and, with Nonpareil, provides diversity estimation of input sequences. 
 
+The Illumina reads of hybrid samples are processed as short reads and their Nanopore reads as long reads (see [Hybrid input](../pipeline_input.md#hybrid-nanopore-illumina)).
+
 ## Short Reads
 
 For short reads, we offer a way to generate only a quality report using fastp. This approach eliminates the need for additional disk space to store quality-controlled reads.  (See `reportOnly` flag in the configuration file below.)

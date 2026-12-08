@@ -110,3 +110,90 @@ There are two different assemblers implemented: metaFlye and metaMDBG. Use metaM
 
     
     
+
+## Hybrid Assembly
+
+Hybrid samples (Nanopore and Illumina reads of the same sample, see [input](../pipeline_input.md#hybrid-nanopore-illumina))
+are assembled in the full pipeline mode (`-entry wFullPipeline`). There is no separate module entry point for the hybrid assembly.
+Two strategies are available, but only one of them can be enabled at the same time:
+
+* **metaSPAdes**: hybrid assembly that uses the Illumina reads and the Nanopore reads together.
+
+* **metaFlye**: assembly of the Nanopore reads that can be polished in up to three consecutive steps:
+
+    1. **Racon** polishes the assembly with the Nanopore reads (mapped with minimap2).
+
+    2. **Medaka** polishes the assembly with the Nanopore reads. The `model` parameter must match the flowcell and basecaller of the Nanopore reads.
+
+    3. **Pilon** polishes the assembly with the Illumina reads (mapped with bwa-mem2).
+
+    Every polishing step is optional and can be omitted by removing it from the configuration.
+    The contigs of the last polishing step that was run are used for all further analyses (e.g. binning).
+
+=== "Command"
+
+    ```
+    -entry wFullPipeline -params-file example_params/fullPipelineHybrid.yml
+    ```
+
+=== "MetaSPAdes Configuration"
+
+    !!! warning "Warning"
+     
+        **The configuration shown here is for demonstration and testing purposes only. 
+          Parameters that should be used in production can be viewed in the assemblyHybrid section 
+          of one of the yaml files located in the `default` folder of the Toolkit's Github repository.**
+
+    ```YAML
+    ---8<--- "example_params/fullPipelineHybrid.yml:assemblyHybrid"
+    ```
+
+=== "MetaFlye Configuration"
+
+    !!! warning "Warning"
+     
+        **The configuration shown here is for demonstration and testing purposes only. 
+          Parameters that should be used in production can be viewed in the assemblyHybrid section 
+          of one of the yaml files located in the `default` folder of the Toolkit's Github repository.**
+
+    ```YAML
+    ---8<--- "example_params/fullPipeline_fraction/fullPipeline_hybrid_fraction_metaflye_semibin2.yml:assemblyHybrid"
+    ```
+
+### Output
+
+#### MetaSPAdes
+
+`metaspadesHybrid/SAMPLE_contigs.fa.gz`
+
+: Assembled contigs.
+
+`metaspadesHybrid/SAMPLE_contigs.fastg`
+
+: Assembly graph (only if `fastg: true` is set).
+
+`metaspadesHybrid/SAMPLE_contigs_stats.tsv`
+
+: Statistics of the assembled contigs.
+
+#### MetaFlye
+
+`metaflye/SAMPLE_contigs.fa.gz`
+
+: Contigs assembled by metaFlye (before polishing).
+
+`metaflye/SAMPLE_assembly_graph.gfa`, `metaflye/SAMPLE_assembly_info.txt`
+
+: Assembly graph and assembly information produced by metaFlye.
+
+`metaflye/SAMPLE_contigs_header_mapping.tsv`
+
+: Mapping of the original metaFlye contig names to the contig names used by the Toolkit.
+
+`metaflye/SAMPLE_contigs_stats.tsv`
+
+: Statistics of the assembled contigs.
+
+`racon/SAMPLE_racon.fa.gz`, `medaka/SAMPLE_medaka.fa.gz`, `pilon/SAMPLE_pilon.fa.gz`
+
+: Contigs after the corresponding polishing step.

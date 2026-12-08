@@ -94,6 +94,53 @@ where
     The number of sample names must match the number of files provided for `--input.ont.r`.
 
 
+### Hybrid (Nanopore + Illumina)
+
+Hybrid samples consist of Nanopore reads and Illumina paired-end reads of the same sample.
+Both read types are quality controlled separately and are then used together for assembly and binning
+(see [assembly](modules/assembly.md#hybrid-assembly) and [binning](modules/binning.md#hybrid)).
+
+#### Sample Sheet
+
+```
+input:
+  hybrid:
+    sheet: "test_data/fullPipeline/hybrid.tsv"
+```
+
+The sample sheet must have the columns `SAMPLE`, `ONT`, `READS1` and `READS2` where `SAMPLE` is the sample name,
+`ONT` points to the Nanopore reads and `READS1` and `READS2` point to the left and right Illumina reads.
+All reads can be local paths, URLs or S3 paths. In case S3 is used, additional [configuration](configuration.md#s3-configuration) is necessary.
+
+Example:
+```
+---8<--- "test_data/fullPipeline/hybrid.tsv"
+```
+
+#### Command line
+
+For a few number of samples it is also possible to specify them on the command line:
+
+```BASH
+	  --input.hybrid.ont ont.fq.gz \
+	  --input.hybrid.r1 read1.fq.gz \
+	  --input.hybrid.r2 read2.fq.gz \
+	  --input.hybrid.names test1
+```
+
+where
+
+  * `--input.hybrid.ont` points to the Nanopore reads and `--input.hybrid.r1` and `--input.hybrid.r2` point to the left and right Illumina reads.
+    They use the same type of resources (URL, S3, etc.) as the columns of the sample sheet.
+
+  * `--input.hybrid.names` are the sample names. If multiple samples are provided they must be enclosed in double ticks (e.g. "test1 test2").
+    The number of sample names must match the number of files provided for `--input.hybrid.ont`, `--input.hybrid.r1` and `--input.hybrid.r2`.
+
+  * `--input.hybrid.binGroup` (optional) assigns every sample to a multi-sample binning group (see "Multi-sample Binning" section).
+    The number of groups must match the number of sample names.
+
+Illumina reads in interleaved format are not supported for hybrid samples.
+
 ### Sequence Read Archive (SRA) Samples
 
 The toolkit is able to fetch fastq files based on SRA run accession IDs from the NCBI or from a mirror based on S3:
@@ -191,7 +238,7 @@ and are clustered into bins using coverage (abundance)
 data tracked across multiple samples.
 
 This can be executed by providing information on which samples should be used for the binning step as one group. It is configurable for
-Illumina, Nanopore or data stored in SRA by providing the `MULTI_BINNING_GROUP`
+Illumina, Nanopore, hybrid or data stored in SRA by providing the `MULTI_BINNING_GROUP`
 column:
 
 #### Examples
@@ -212,9 +259,17 @@ SRA:
 ---8<--- "test_data/input/sraS3Input.tsv"
 ```
 
+Hybrid:
+```
+---8<--- "test_data/fullPipeline/hybrid_multiBinning.tsv"
+```
+
 !!! warning ""
 
     If the MULTI_BINNING_GROUP is provided all fields of that columns must be filled in.
+
+Groups are formed per data type: Illumina, Nanopore and hybrid samples that use the same group name are never binned together.
+A group that contains only one sample of a data type is binned as a single sample.
 
 ### Configuration of input parameters of the aggregation mode
 

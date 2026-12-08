@@ -5,6 +5,8 @@ EMGB allows you to easily explore your metagenomic samples in terms of MAGs, gen
 
 You can either directly specify the export to EMGB in your config file when you analyse your samples, or you can execute the
 export afterwards by running the Toolkit again with the export entry point. 
+Hybrid samples are exported with the contigs of their final assembly (the last polishing step in case of metaFlye),
+their bins and the alignment of the Illumina reads.
 
 Currently, the export for EMGB needs the results of the following tools:
 

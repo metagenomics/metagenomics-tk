@@ -9,6 +9,10 @@ Look out for their specific headers to differentiate results based on real assem
 
 **Note:** This module currently only supports illumina data. 
 
+In the full pipeline mode, the reads of hybrid samples that could not be mapped back to the hybrid assembly are used together:
+Nanopore and Illumina reads are screened for the provided genomes and are both mapped against the detected genomes.
+The resulting alignments are merged and processed like the alignment of a Nanopore sample.
+
 ## Input
 
 === "Command"

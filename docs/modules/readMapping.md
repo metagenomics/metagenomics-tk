@@ -2,6 +2,9 @@
 
 **Note:** This module only supports illumina data. 
 
+In the full pipeline and aggregation mode only the Illumina reads of hybrid samples are mapped against the representative genomes,
+so that the abundances of hybrid samples are based on the Illumina reads (as in the hybrid binning).
+
 ## Input
 
 === "Command"

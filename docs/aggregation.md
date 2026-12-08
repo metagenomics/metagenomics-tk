@@ -46,6 +46,12 @@ where
 
 
 
+### Hybrid samples
+
+Bins of hybrid samples (`binningHybrid` and `multiBinningHybrid`) are included in the dereplication.
+Since there is no bin refinement for hybrid samples, their bins are always kept if `useOnlyBinRefinement` is enabled.
+For the read mapping only the Illumina reads of hybrid samples are used.
+
 ### Output
 
 The meaning of the produced output can be inspected on the respective [module page](modules/introduction.md).
