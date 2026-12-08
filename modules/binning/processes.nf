@@ -421,7 +421,9 @@ process pSemiBin2 {
     input:
     val(run)
     tuple val(module), val(outputToolDir), val(semibinParams)
-    tuple val(sample), path(contigs), path(bam)
+    // Each BAM is staged in its own directory, since several BAM files (e.g. Illumina and Nanopore of hybrid samples)
+    // may have the same name.
+    tuple val(sample), path(contigs), path(bam, stageAs: "mapping*/*")
 
     output:
     tuple val("${sample}"), path("${sample}_bin.*.fa", arity: '0..*'), emit: bins

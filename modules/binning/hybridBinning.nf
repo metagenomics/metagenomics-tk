@@ -1,7 +1,7 @@
 nextflow.enable.dsl=2
 
 include { pGetBinStatistics as pGetBinStatistics; \
-	pCovermContigsCoverage; pMinimap2; pBwa2 } from './processes'
+	pCovermContigsCoverage; pMinimap2; pBwa2; pSemiBin2 } from './processes'
 include { createMap ; mapJoin } from '../utils/methods'
 
 process pMetabatHybrid {
@@ -83,20 +83,41 @@ workflow _wHybridBinning {
     unmappedReads = pMinimap2.out.unmappedReads | join(pBwa2.out.unmappedReads)
 
 
-    //4) Run metabat
-    //TODO: run with combinedBAM?
+    //4) Run the binner. Both binners use the Illumina and the Nanopore mapping.
+    // There is no bin refinement for hybrid samples yet, so only one binner can be used.
+    runMetabat = params.steps?.binningHybrid?.containsKey("metabat")
+    runSemibin2 = params.steps?.binningHybrid?.containsKey("semibin2")
+    if(runMetabat && runSemibin2) {
+      error "Invalid configuration: only one hybrid binner can be enabled (binningHybrid.metabat or binningHybrid.semibin2)."
+    }
+
     bins = channel.empty()
     notBinned = channel.empty()
     binContigMapping = channel.empty()
-    if(params.steps?.binningHybrid?.containsKey("metabat")) {
+    binStatisticsToolDir = ""
+    if(runMetabat) {
       metabatInput = contigs | join(pMinimap2.out.mappedReads) | join(pBwa2.out.mappedReads) | join(medianQuality)
       pMetabatHybrid(metabatInput)
       pMetabatHybrid.out.bins | set { bins }
       pMetabatHybrid.out.notBinned | set { notBinned }
       pMetabatHybrid.out.binContigMapping | set { binContigMapping }
+      binStatisticsToolDir = "metabatHybrid"
     }
 
-    // Flatten metabat outputs per sample and create a map with the 
+    if(runSemibin2) {
+      // SemiBin2 uses every BAM file as a separate coverage column.
+      semibin2Input = contigs | join(pBwa2.out.mappedReads) | join(pMinimap2.out.mappedReads) \
+        | map { sample, assembly, illuminaBam, ontBam -> [sample, assembly, [illuminaBam, ontBam]] }
+      pSemiBin2(Channel.value(true), \
+        Channel.value([params.modules.binningHybrid, "semibin2", params.steps?.binningHybrid?.semibin2?.additionalParams]), \
+        semibin2Input)
+      pSemiBin2.out.bins | set { bins }
+      pSemiBin2.out.notBinned | set { notBinned }
+      pSemiBin2.out.binContigMapping | set { binContigMapping }
+      binStatisticsToolDir = "semibin2Hybrid"
+    }
+
+    // Flatten binning outputs per sample and create a map with the 
     // following entries [BIN_ID:bin.name, SAMPLE:sample, PATH:bin]
     bins
         | map { it -> Utils.flattenTuple(it) }
@@ -114,9 +135,9 @@ workflow _wHybridBinning {
     
     //6) Compute bin statistics:
      binContigMapping | join(mappedIlluminaReads, by: SAMPLE_IDX) \
-	| combine(Channel.from("metabatHybrid")) | join(bins, by: SAMPLE_IDX) \
-	| set { metabatBinStatisticsInput }  
-     metabatBinStatisticsInput | combine(Channel.value(DO_NOT_ESTIMATE_QUALITY)) | set {binStatsInput}
+	| combine(Channel.from(binStatisticsToolDir)) | join(bins, by: SAMPLE_IDX) \
+	| set { binStatisticsInput }  
+     binStatisticsInput | combine(Channel.value(DO_NOT_ESTIMATE_QUALITY)) | set {binStatsInput}
      
      pGetBinStatistics(Channel.value(params.modules.binningHybrid), binStatsInput)
 
