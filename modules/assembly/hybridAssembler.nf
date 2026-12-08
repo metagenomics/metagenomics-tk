@@ -86,7 +86,8 @@ process pMetaspadesHybrid {
     template 'metaspades_hybrid.sh'
 }
 
-//TODO: check if generic method is available
+// Own mapping process: racon needs SAM output and pilon an indexed BAM. The shared
+// binning mappers (modules/binning/processes.nf) provide neither and would publish the BAMs.
 process pBwa2Index {
     container "${params.bwa2_image}"
     label 'small'
@@ -100,7 +101,8 @@ process pBwa2Index {
       """
 }
 
-//TODO: check if generic method is available
+// Own mapping process: racon needs SAM output and pilon an indexed BAM. The shared
+// binning mappers (modules/binning/processes.nf) provide neither and would publish the BAMs.
 process pMapBwa2 {
     label 'highmemLarge'
     container "${params.samtools_bwa2_image}"
@@ -123,7 +125,8 @@ process pMapBwa2 {
       """
 }
 
-//TODO: use generic method from readmapping module (template needs fixes to be generic)
+// Own mapping process: racon needs SAM output and pilon an indexed BAM. The shared
+// binning mappers (modules/binning/processes.nf) provide neither and would publish the BAMs.
 process pMinimap2IndexONT {
 
     container "${params.ubuntu_image}"
@@ -144,7 +147,8 @@ process pMinimap2IndexONT {
       """
 }
 
-//TODO: use generic method from readmapping module (template needs fixes to be generic)
+// Own mapping process: racon needs SAM output and pilon an indexed BAM. The shared
+// binning mappers (modules/binning/processes.nf) provide neither and would publish the BAMs.
 process pMapMinimap2ONT {
     label 'large'
 
