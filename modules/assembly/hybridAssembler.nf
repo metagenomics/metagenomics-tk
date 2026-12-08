@@ -19,7 +19,6 @@ process pMetaflyeHybrid {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metaflye", params.modules.assemblyHybrid, filename) }
 
-    when params?.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("metaflye")
 
     container "${params.metaflye_image}"
 
@@ -65,7 +64,6 @@ process pMetaspadesHybrid {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "metaspadesHybrid", params.modules.assemblyHybrid, filename) }
 
-    when params?.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("metaspades")
 
     container "${params.metaspades_image}"
 
@@ -88,14 +86,13 @@ process pMetaspadesHybrid {
 process pBwa2Index {
     container "${params.bwa2_image}"
     label 'small'
-    when params.steps.containsKey("assemblyHybrid") && params.steps.assemblyHybrid.containsKey("bwa2")
     input:
       tuple val(sample), path(contigs)
     output:
       tuple val("${sample}"), path('*.{0123,amb,ann,64,pac}'), emit: index
     script:
       """
-      bwa-mem2 index ${params.steps.assemblyHybrid.bwa2.additionalParams.bwa2_index} ${contigs}
+      bwa-mem2 index ${params.steps.assemblyHybrid?.bwa2?.additionalParams?.bwa2_index ?: ""} ${contigs}
       """
 }
 
@@ -103,7 +100,6 @@ process pBwa2Index {
 process pMapBwa2 {
     label 'highmemLarge'
     container "${params.samtools_bwa2_image}"
-    when params.steps.containsKey("assemblyHybrid") && params.steps.assemblyHybrid.containsKey("bwa2")
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "bwa2", params.modules.assemblyHybrid, filename) }, \
         pattern: "{**.out,**.err,**.log,**.sh}"
     input:
@@ -115,7 +111,7 @@ process pMapBwa2 {
 
     script:
       """
-      bwa-mem2 mem ${params.steps.assemblyHybrid.bwa2.additionalParams.bwa2_mem} -p -t ${task.cpus} ${contigs} < ${reads} - \
+      bwa-mem2 mem ${params.steps.assemblyHybrid?.bwa2?.additionalParams?.bwa2_mem ?: ""} -p -t ${task.cpus} ${contigs} < ${reads} - \
         | samtools view -@ ${task.cpus} -S -b - \
         | samtools sort -l 9 -@ ${task.cpus} - > ${sample}.bam
 
@@ -130,7 +126,6 @@ process pMinimap2IndexONT {
 
     label 'large'
 
-    when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("minimap")
 
     input:
       tuple val(sample), path(contigs)
@@ -141,7 +136,7 @@ process pMinimap2IndexONT {
 
     script:
       """
-      minimap2 ${params.steps.assemblyHybrid.minimap.additionalParams.minimap_index} -x map-ont -d seq.mmi ${contigs}
+      minimap2 ${params.steps.assemblyHybrid?.minimap?.additionalParams?.minimap_index ?: ""} -x map-ont -d seq.mmi ${contigs}
       """
 }
 
@@ -151,7 +146,6 @@ process pMapMinimap2ONT {
 
     container "${params.samtools_bwa_image}"
 
-    when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("minimap")
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "minimap", params.modules.assemblyHybrid, filename) }, \
         pattern: "{**.out,**.err,**.log,**.sh}"
@@ -166,7 +160,7 @@ process pMapMinimap2ONT {
 
     script:
       """
-      minimap2 ${params.steps.assemblyHybrid.minimap.additionalParams.minimap} -x map-ont -a ${index} -t ${task.cpus}  <(cat ${reads}) - \
+      minimap2 ${params.steps.assemblyHybrid?.minimap?.additionalParams?.minimap ?: ""} -x map-ont -a ${index} -t ${task.cpus}  <(cat ${reads}) - \
             | gzip > ${sample}.sam.gz
       """
 }
@@ -184,7 +178,6 @@ process pRacon {
 
     container "${params.racon_image}"
 
-    when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("racon")
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "racon", params.modules.assemblyHybrid, filename) }
 
@@ -215,7 +208,6 @@ process pMedaka {
 
     container "${params.medaka_image}"
 
-    when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("medaka")
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "medaka", params.modules.assemblyHybrid, filename) }
 
@@ -248,7 +240,6 @@ process pPilon {
 
     container "${params.pilon_image}"
 
-    when params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("pilon")
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "pilon", params.modules.assemblyHybrid, filename) }
 
@@ -354,54 +345,55 @@ workflow _wHybridAssembly {
        UNPAIRED_END_IDX = 3
        ONT_MEDIAN_QUALITY_IDX = 4
  
+       runMetaspades = params.steps?.assemblyHybrid?.containsKey("metaspades")
+       runMetaflye = params.steps?.assemblyHybrid?.containsKey("metaflye")
+       if(runMetaspades && runMetaflye) {
+         error "Invalid configuration: only one hybrid assembler can be enabled (assemblyHybrid.metaspades or assemblyHybrid.metaflye)."
+       }
+
+       contigs = channel.empty()
+       contigsStats = channel.empty()
+       fastg = channel.empty()
+       gfa = channel.empty()
+
        //start metaspades hybrid assembly
-       readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX], seq[PAIRED_END_IDX]] } | pMetaspadesHybrid
-       
-       //TODO: check if this is needed:
-       if(params.summary){
-         pMetaspadesHybrid.out.contigsStats | collectFile(newLine: false, keepHeader: true, storeDir: params.output + "/summary/" ){ item ->
-           [ "contigs_stats.tsv", item[1].text ]
+       if(runMetaspades) {
+         readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX], seq[PAIRED_END_IDX]] } | pMetaspadesHybrid
+         pMetaspadesHybrid.out.contigs | set { contigs }
+         pMetaspadesHybrid.out.contigsStats | set { contigsStats }
+         pMetaspadesHybrid.out.fastg | set { fastg }
+       }
+
+       //start metaflye ONT assembly
+       if(runMetaflye) {
+         readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX], seq[ONT_MEDIAN_QUALITY_IDX]] } | pMetaflyeHybrid
+         ontReads = readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX]] }
+         illuminaReads = readsList | map { seq -> [seq[SAMPLE_IDX], seq[PAIRED_END_IDX]] }
+
+         // Optional polishing steps: racon -> medaka -> pilon.
+         // Each enabled step polishes the output of the previous enabled step.
+         polishedContigs = pMetaflyeHybrid.out.contigs
+         if(params.steps.assemblyHybrid.containsKey("racon")) {
+           ontReads | join(polishedContigs) | _wRaconPolishing
+           polishedContigs = _wRaconPolishing.out.contigs
          }
-        }
+         if(params.steps.assemblyHybrid.containsKey("medaka")) {
+           ontReads | join(polishedContigs) | pMedaka
+           polishedContigs = pMedaka.out.contigs
+         }
+         if(params.steps.assemblyHybrid.containsKey("pilon")) {
+           illuminaReads | join(polishedContigs) | _wPilonPolishing
+           polishedContigs = _wPilonPolishing.out.contigs
+         }
 
-       //start metaflye ONT assembly:
-       readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX], seq[ONT_MEDIAN_QUALITY_IDX]] } | pMetaflyeHybrid
-       //run Racon polishing:
-       readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX]] } | join(pMetaflyeHybrid.out.contigs) | _wRaconPolishing
-       if(params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("racon")) {
-        medaka_input = readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX]] } | join(_wRaconPolishing.out.contigs)
-       } else {
-        medaka_input = readsList | map { seq -> [seq[SAMPLE_IDX], seq[ONT_IDX]] } | join(pMetaflyeHybrid.out.contigs)
+         polishedContigs | set { contigs }
+         pMetaflyeHybrid.out.contigsStats | set { contigsStats }
+         pMetaflyeHybrid.out.graph | set { gfa }
        }
-       //run medaka polishing:
-       medaka_input | pMedaka
-       if(params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("medaka")) {
-        pilon_input = readsList | map { seq -> [seq[SAMPLE_IDX], seq[PAIRED_END_IDX]] } | join(pMedaka.out.contigs)
-       } else if (params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("racon")) {
-        pilon_input = readsList | map { seq -> [seq[SAMPLE_IDX], seq[PAIRED_END_IDX]] } | join(_wRaconPolishing.out.contigs)
-       } else {
-        pilon_input = readsList | map { seq -> [seq[SAMPLE_IDX], seq[PAIRED_END_IDX]] } | join(pMetaflyeHybrid.out.contigs)
-       }
-       //run pilon polishing (with bwa2 and minimap2 mappings)
-       pilon_input | _wPilonPolishing
-       //get final contigs, depending on what has been run last:
-       if(params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("pilon")) {
-        contig_output = _wPilonPolishing.out.contigs
-       } else if(params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("medaka")) {
-        contig_output = pMedaka.out.contigs
-       } else if (params.steps.containsKey("assemblyHybrid") && params?.steps?.assemblyHybrid.containsKey("racon")) {
-        contig_output = _wRaconPolishing.out.contigs
-       } else {
-        contig_output = pMetaflyeHybrid.out.contigs
-       }
-
-       //TODO: additional outputs for binning might be necessary?
-       contigs = pMetaspadesHybrid.out.contigs | mix(contig_output)
-       contigsStats = pMetaspadesHybrid.out.contigsStats | mix(pMetaflyeHybrid.out.contigsStats)
 
     emit:
       contigs = contigs
-      fastg = pMetaspadesHybrid.out.fastg
-      gfa =  pMetaflyeHybrid.out.graph 
+      fastg = fastg
+      gfa = gfa
       contigsStats = contigsStats
 }
