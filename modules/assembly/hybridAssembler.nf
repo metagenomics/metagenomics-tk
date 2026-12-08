@@ -192,7 +192,7 @@ process pRacon {
 
     script:
       """
-      racon -m 8 -x -6 -g -8 -w 500 -t ${task.cpus} ${reads} ${sam} ${contigs} | gzip > racon_polished.fasta.gz
+      racon -m 8 -x -6 -g -8 -w 500 -t ${task.cpus} ${params.steps.assemblyHybrid.racon?.additionalParams ?: ""} ${reads} ${sam} ${contigs} | gzip > racon_polished.fasta.gz
       """
 }
 
@@ -222,7 +222,7 @@ process pMedaka {
     script:
       """
       gunzip contigs.fasta.gz
-      medaka_consensus -i ${reads} -d contigs.fasta -o medaka -t ${task.cpus} -m ${params.steps.assemblyHybrid.medaka.model}
+      medaka_consensus -i ${reads} -d contigs.fasta -o medaka -t ${task.cpus} -m ${params.steps.assemblyHybrid.medaka.model} ${params.steps.assemblyHybrid.medaka?.additionalParams ?: ""}
       gzip contigs.fasta
       gzip medaka/consensus.fasta
       """
@@ -256,7 +256,7 @@ process pPilon {
       // Leave 10% of the task memory for JVM overhead outside of the heap.
       javaHeap = (task.memory.toGiga() * 0.9) as int
       """
-      pilon -Xmx${javaHeap}g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output pilon
+      pilon -Xmx${javaHeap}g --genome ${contigs} --fix all --changes --frags ${bam} --threads ${task.cpus} --output pilon ${params.steps.assemblyHybrid.pilon?.additionalParams ?: ""}
       gzip pilon.fasta
       """
 }
