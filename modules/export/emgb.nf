@@ -151,6 +151,10 @@ workflow _wExportPipeline {
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.multiBinningONT])} \
         | set { multiBinningONTFiles }
 
+    // Hybrid binning files are kept separately, because the bin refinement (magscot) filter only applies to Illumina.
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningHybrid])} \
+        | set { binningHybridFiles }
+
     binningFilesIllumina 
         | mix(multiBinningFilesIllumina)
         | mix(binningONTFiles) 
@@ -166,10 +170,12 @@ workflow _wExportPipeline {
 
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.assemblyONT]) } | set { assemblyONTFiles } 
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.assembly]) } | set { assemblyIlluminaFiles }
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.assemblyHybrid]) } | set { assemblyHybridFiles }
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.annotation])} | set { selectedAnnotation}
 
-    assemblyONTFiles | mix(assemblyIlluminaFiles) | _wGetAssemblyFiles 
-    _wGetAssemblyFiles.out.illuminaAssembly | mix(_wGetAssemblyFiles.out.ontAssembly) | set { assembly } 
+    assemblyONTFiles | mix(assemblyIlluminaFiles) | mix(assemblyHybridFiles) | _wGetAssemblyFiles 
+    _wGetAssemblyFiles.out.illuminaAssembly | mix(_wGetAssemblyFiles.out.ontAssembly) \
+     | mix(_wGetAssemblyFiles.out.hybridAssembly) | set { assembly } 
 
     // get Bins
     Pattern binsIlluminaPattern = Pattern.compile('.*/binning/' + params.modules.binning.version.major + '..*/.*/.*_bin.*.fa$')
@@ -184,11 +190,16 @@ workflow _wExportPipeline {
     binningFiles | filter({ sra, path -> multiBinningBinsONTPattern.matcher(path.toString()).matches()}) \
      | set{ multiBinningONTBins }
 
+    Pattern binsHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/.*/.*_bin.*.fa$')
+    binningHybridFiles | filter({ sra, path -> binsHybridPattern.matcher(path.toString()).matches()}) \
+     | set{ hybridBins }
+
     Pattern binsONTPattern = Pattern.compile('.*/binningONT/' + params.modules.binningONT.version.major + '..*/.*/.*_bin.*.fa$')
     binningFiles | filter({ sra, path -> binsONTPattern.matcher(path.toString()).matches()}) \
      | mix(illuminaBins) 
      | mix(multiBinningIlluminaBins) 
      | mix(multiBinningONTBins)
+     | mix(hybridBins)
      | groupTuple(by: SAMPLE_IDX) | set{ binFiles }
 
     MAX_BIN_COUNTER = 1000000
@@ -297,10 +308,16 @@ workflow _wExportPipeline {
     binningFiles | filter({ sra, path -> multiBinningMappingONTPattern.matcher(path.toString()).matches()}) \
      | set{ multiBinningOntMapping }
 
+    // Hybrid samples: the merged Illumina + Nanopore mapping is exported, as in wFullPipeline.
+    Pattern mappingHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/samtoolsMerge/.*_mapping.bam$')
+    binningHybridFiles | filter({ sra, path -> mappingHybridPattern.matcher(path.toString()).matches()}) \
+     | set{ hybridMapping }
+
     illuminaMapping 
         | mix(multiBinningIlluminaMapping)
         | mix(ontMapping) 
         | mix(multiBinningOntMapping) 
+        | mix(hybridMapping)
         | set { mapping } 
 
     wEMGBList(assembly, \

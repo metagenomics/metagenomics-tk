@@ -57,9 +57,21 @@ workflow _wGetAssemblyFiles {
     Pattern assemblyONTPattern = Pattern.compile('.*/assemblyONT/' + params.modules.assemblyONT.version.major + '..*/.*/.*_contigs.fa.gz$')
     assemblyFiles | filter({ sra, path -> assemblyONTPattern.matcher(path.toString()).matches()}) \
       | map{ sra,f -> [sra, getPath(f)] } | set { ontAssembly }
+
+    // get hybrid assembly files: metaSPAdes contigs or metaFlye contigs, possibly polished.
+    // The polishing order is fixed (racon -> medaka -> pilon), so the last existing step holds the final contigs.
+    SAMPLE_IDX = 0
+    Pattern assemblyHybridPattern = Pattern.compile('.*/assemblyHybrid/' + params.modules.assemblyHybrid.version.major \
+	+ '..*/(metaspadesHybrid/.*_contigs.fa.gz|metaflye/.*_contigs.fa.gz|racon/racon_polished.fasta.gz|medaka/medaka/consensus.fasta.gz|pilon/pilon.fasta.gz)$')
+    def hybridAssemblyRank = { path -> ['/pilon/': 3, '/medaka/': 2, '/racon/': 1].find { dir, rank -> path.toString().contains(dir) }?.value ?: 0 }
+    assemblyFiles | filter({ sra, path -> assemblyHybridPattern.matcher(path.toString()).matches()}) \
+      | map { sra, f -> [sra, f, hybridAssemblyRank(f)] } \
+      | groupTuple(by: SAMPLE_IDX) \
+      | map { sra, files, ranks -> [sra, getPath(files[ranks.indexOf(ranks.max())])] } | set { hybridAssembly }
   emit:
     illuminaAssembly    
     ontAssembly
+    hybridAssembly
 }
 
 workflow _wGetIlluminaBinningFiles {
