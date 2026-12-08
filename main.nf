@@ -267,6 +267,27 @@ workflow _wFindSamplesIllumina {
 }
 
 
+workflow _wFindSamplesHybrid {
+   take:
+     sraFiles
+   main:
+    // get hybrid bins
+    Pattern binsHybridPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/.*/.*_bin.*.fa$')
+    sraFiles | filter({ sra, path -> binsHybridPattern.matcher(path.toString()).matches()}) \
+     | map{ sra,f -> [SAMPLE:sra, PATH: getPath(f), BIN_ID:file(f).name] } \
+     | set{ hybridBins }
+
+    // get hybrid binning stats
+    Pattern hybridBinsStatsPattern = Pattern.compile('.*/binningHybrid/' + params.modules.binningHybrid.version.major + '..*/.*/.*_bins_stats.tsv$')
+    sraFiles | filter({ sra, path -> hybridBinsStatsPattern.matcher(path.toString()).matches()}) \
+     | splitCsv(header: true, sep: '\t') | map { sra, bins -> bins } | set{ hybridBinStats }
+
+   emit:
+     hybridBins = hybridBins
+     hybridBinStats = hybridBinStats
+}
+
+
 workflow _wFragmentRecruitment {
   take:
     sraFiles
@@ -345,6 +366,8 @@ workflow wAggregatePipeline {
 
     _wFindSamplesONT(binningONT)
 
+    sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.binningHybrid])} | _wFindSamplesHybrid
+
     // Hybrid samples (detected by their hybrid assembly output) are only represented by their
     // Illumina reads in the read mapping. Their Nanopore reads are therefore removed.
     sraIDs | flatMap { sraID, path -> collectModuleFiles(path, sraID, [params.modules.assemblyHybrid])} \
@@ -387,10 +410,12 @@ workflow wAggregatePipeline {
     recruitedGenomesStats =  _wFragmentRecruitment.out.recruitedGenomesStats
 
     mapJoin(_wFindSamplesIllumina.out.illuminaBinStats | mix(_wFindSamplesONT.out.ontBinStats) \
+        | mix(_wFindSamplesHybrid.out.hybridBinStats) \
         | mix(recruitedGenomesStats), checkm, "BIN_ID", "BIN_ID") \
         | set {checkmBinStats}
 
     mapJoin(checkmBinStats, _wFindSamplesIllumina.out.illuminaBins | mix(_wFindSamplesONT.out.ontBins) \
+        | mix(_wFindSamplesHybrid.out.hybridBins) \
         | mix(recruitedGenomes), "BIN_ID", "BIN_ID") \
         | set {binsStatsComplete}
 
@@ -425,7 +450,9 @@ workflow _wAggregate {
      file(representativeGenomesTempDir).mkdirs()
 
      if (params?.steps?.dereplication?.useOnlyBinRefinement) {
-        binsStats = binsStats.filter { it.PATH.toString().contains("magscot") || it.PATH.toString().contains("binningONT") }
+        // Nanopore and hybrid bins are not refined (only one binner each), so they are always kept.
+        binsStats = binsStats.filter { it.PATH.toString().contains("magscot") || it.PATH.toString().contains("binningONT") \
+           || it.PATH.toString().contains("binningHybrid") }
      }
 
      wDereplicateList(binsStats)
