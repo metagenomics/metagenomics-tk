@@ -1,10 +1,10 @@
 gunzip -c !{gff} > unzipped.gff
 
 # Whokaryote cannot read gzipped fasta files.
-if [[ "!{fasta}" == *.gz ]]; then
-  gunzip -c !{fasta} > contigs.fasta
-else
-  cp !{fasta} contigs.fasta
+CONTIGS="!{fasta}"
+if [[ "${CONTIGS}" == *.gz ]]; then
+  gunzip -c ${CONTIGS} > contigs.fasta
+  CONTIGS=contigs.fasta
 fi
 
 EUKARYOTE_HEADER="!{binID}_eukaryote_contig_headers.tsv"
@@ -17,7 +17,7 @@ IS_EUKARYOTE=false
 # Whokaryote returns exit code 1 if no contig satisfies the required minimum contig length.
 # Any other error must not be hidden.
 set +e
-whokaryote.py --contigs contigs.fasta --threads !{task.cpus} --gff unzipped.gff --outdir output !{params.steps.annotation.whokaryote.additionalParams}
+whokaryote.py --contigs ${CONTIGS} --threads !{task.cpus} --gff unzipped.gff --outdir output !{params.steps.annotation.whokaryote.additionalParams}
 WHOKARYOTE_EXIT_CODE=$?
 set -e
 
