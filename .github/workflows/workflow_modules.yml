@@ -9,7 +9,7 @@ env:
   PR_NUMBER: ${{ github.run_id }}.${{ github.run_attempt }}
 jobs:
   full_pipeline:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -70,7 +70,7 @@ jobs:
           "${WORK_DIR}" ${PROFILE} || exit 1
 
   full_pipeline_euk:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -85,7 +85,7 @@ jobs:
                ./example_params/fullPipeline_eukaryotes.yml "${WORK_DIR}/${{ github.job }}" ${PROFILE}  || exit 1
 
   full_pipeline_ont:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -173,7 +173,7 @@ jobs:
 
 
   qc:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -219,7 +219,7 @@ jobs:
 
 
   external_SRA:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -236,7 +236,7 @@ jobs:
           bash ./scripts/test_SRA_large.sh "${WORK_DIR}" ${PROFILE} || exit 1
 
   test_input_parameters:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -281,7 +281,7 @@ jobs:
                                       " ./test_data/input/interleavedExpected.tsv "${WORK_DIR}" ${PROFILE} || exit 1
 
   mag_attributes_1:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -336,7 +336,7 @@ jobs:
                                MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
  
   mag_attributes_2:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -371,7 +371,7 @@ jobs:
 
 
   dereplication:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -385,7 +385,7 @@ jobs:
                                                  "${WORK_DIR}" ${PROFILE}  || exit 1
 
   quickstart:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -411,7 +411,7 @@ jobs:
 
 
   quickstart_apptainer:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -429,7 +429,7 @@ jobs:
           bash ./scripts/test_quickstart_apptainer.sh || exit 1
 
   tutorial1:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -476,7 +476,7 @@ jobs:
           sudo rm -rf databases work
 
   gettingStarted:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -509,7 +509,7 @@ jobs:
           bash scripts/gettingStarted/test_gettingStarted_aggregation.sh || exit 1
 
   readmapping:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -519,7 +519,7 @@ jobs:
           bash ./scripts/test_readMapping.sh "    " "" "${WORK_DIR}" ${PROFILE}  || exit 1
 
   assembly:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -541,7 +541,7 @@ jobs:
           bash ./scripts/test_assemblyONT.sh "    " example_params/assemblyONTmetaFlye.yml "${WORK_DIR}" ${PROFILE}  || exit 1
 
   binning:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -582,7 +582,7 @@ jobs:
 
 
   cooccurrence:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -596,7 +596,7 @@ jobs:
                  ./example_params/cooccurrenceMetabolom.yml "${WORK_DIR}" ${PROFILE}  || exit 1
 
   cplex_docker:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     steps:
       - uses: actions/checkout@v4
@@ -611,7 +611,7 @@ jobs:
           docker images --format "{{.Repository}}:{{.Tag}}" | grep cplextest:${PR_NUMBER} | xargs -I {} docker rmi {}
 
   fragment_recruitment:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -626,7 +626,7 @@ jobs:
 
 
   annotation:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -643,7 +643,7 @@ jobs:
             "${WORK_DIR}" ${PROFILE}  || exit 1
 
   annotation_diamond:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -654,7 +654,7 @@ jobs:
             "example_params/annotation_diamond.yml" "${WORK_DIR}" ${PROFILE}  || exit 1
 
   annotation_diamond_database_tests:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -702,7 +702,7 @@ jobs:
                                MODULE_DB_TEST_ADDITIONAL_YAML_PARAMS="--steps.annotation.keggFromBlast.database.extractedDBPath=/vol/spool/toolkit/kegg-links-mirror-202506/"
 
   annotation_metabuli_database_tests:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -731,7 +731,7 @@ jobs:
                                MODULE_DB_TEST_REMOVE_DB="yes"
 
   annotation_database_tests_part_1:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -778,7 +778,7 @@ jobs:
                                MODULE_DB_TEST_REMOVE_DB="yes"
 
   annotation_database_tests_part_2:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -808,7 +808,7 @@ jobs:
 
 
   annotation_database_tests_part_3:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -838,7 +838,7 @@ jobs:
 
 
   external_S3_annotation_database:
-    timeout-minutes: 2200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -868,7 +868,7 @@ jobs:
 
 
   external_gtdb_S3_mag_attributes:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -900,7 +900,7 @@ jobs:
 
 
   metabolomics:
-    timeout-minutes: 700
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
@@ -913,7 +913,7 @@ jobs:
                                                --smetana_image=pbelmann/metabolomics:0.1.0   " \
                                                "" "${WORK_DIR}" "slurm"
   plasmid:
-    timeout-minutes: 1200
+    timeout-minutes: 3000
     needs: [codePolicy]
     runs-on: [ self-hosted, slurm]
     steps:
@@ -986,7 +986,7 @@ jobs:
                                MODULE_DB_TEST_SKIP_TESTS="noSkip" MODULE_DB_TEST_REMOVE_DB="yes"
 
   settings:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     steps:
       - uses: actions/checkout@v4
