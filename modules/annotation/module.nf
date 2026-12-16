@@ -525,7 +525,7 @@ workflow _wAnnotation {
       | map { sample, isEukaryote, path, size -> tuple( groupKey(sample, size), [isEukaryote, path] ) } 
       | groupTuple()
       | map({ data -> [data[SAMPLE_IDX], data[HEADER_2_IDX].findAll{ it[IS_EUKARYOTE_2_IDX].toBoolean() == true }.collect{ it[HEADER_2_IDX]}] })
-      | filter(data -> data[HEADER_2_IDX].size() > 0) | view
+      | filter(data -> data[HEADER_2_IDX].size() > 0)
       | set { headerFiles }
 
       _wRunWhokaryote.out.eukaryotes | map { [it[SAMPLE_IDX], it[HEADER_IDX]] } \
