@@ -315,10 +315,11 @@ workflow _wCooccurrence {
      graph = Channel.empty()
      edges = Channel.empty()
 
-     // Check if the necessary abundance file contains more then two lines
-     // Computing cooccurrence with just one bin doesn't make any sense
+     // Check if the abundance file contains at least MIN_MAGS bins (+1 header line).
+     // With fewer MAGs the correlation permutation (vegan::permatswap) does not terminate.
+     MIN_MAGS = 4
      abundance | countLines | combine(abundance) \
-	| filter( (numberOfLines, abundanceFile) -> numberOfLines > 2) \
+	| filter( (numberOfLines, abundanceFile) -> numberOfLines - 1 >= MIN_MAGS) \
 	| map( (numberOfLines, abundanceFile) -> abundanceFile) | set{ abundanceFiltered }
 
      if(params.steps.containsKey("cooccurrence")){
