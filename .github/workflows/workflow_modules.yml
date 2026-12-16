@@ -173,7 +173,7 @@ jobs:
 
 
   full_pipeline_hybrid:
-    timeout-minutes: 2500
+    timeout-minutes: 3000
     runs-on: [ self-hosted, slurm]
     needs: [codePolicy]
     steps:
