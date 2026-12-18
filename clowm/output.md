@@ -13,7 +13,7 @@ The output contains the following files:
 ## Binning
 The output contains:
 
-* the binning results in the MetaBAT folder.
+* the binning results in the SemiBin2 folder.
 * the coverage of each contig and MAG.
 * the read mapping to each contig and MAG, and the corresponding mapping statistics.
 
@@ -43,9 +43,10 @@ The following output files are produced:
 * `SAMPLE_unbinned.databasename.blast.tsv` for the unbinned contigs
 * `SAMPLE_plasmid.databasename.blast.tsv` for the assembled plasmids
 
-### MMseqs2 - Taxonomy
-By identifying homologous through searches against a provided MMseqs2 GTDB taxonomy-database, MMseqs2 can compute the lowest
-common ancestor. This lowest common ancestor is a robust taxonomic label for unknown sequences. These labels are presented in form of an `*.taxonomy.tsv` file, a `*.krakenStyleTaxonomy.out` formatted in accordance to the [KRAKEN](https://ccb.jhu.edu/software/kraken/) tool outputs and an interactive [KRONA](https://github.com/marbl/Krona/wiki) plot in form of a html website `*.krona.html`.
+### Metabuli
+Metabuli assigns a taxonomic label to every contig (or MAG) by matching metamers against the Metabuli GTDB database.
+The results are a `*_classifications.tsv` file, a `*_report.tsv` file in Kraken style report format
+and an interactive [KRONA](https://github.com/marbl/Krona/wiki) plot `*_krona.html`.
 
 ### Resistance Gene Identifier (rgi)
 The `*rgi.tsv` files contain the found CARD genes.
