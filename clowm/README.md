@@ -21,16 +21,27 @@ Currently the following modules and tools are enabled for execution in CloWM:
 | Box number in figure | Modules | Tools |
 |-----|----|-------|
 | 2 | Quality Control | Fastp (Illumina), Porechop (Nanopore), Filtlong (Nanopore), KMC, Nonpareil |
-| 3 | Assembly | MEGAHIT (Illumina), Metaflye (Nanopore) |
+| 3 | Assembly | metaSPAdes (Illumina), metaMDBG (Nanopore) |
 | 4 | Read Mapping | BWA-MEM2 (Illumina), Minimap (Nanopore) |
-| 6 | Binning | MetaBAT2, MAGScoT |
-| 9 | Plasmids Assembly /Examination | Platon, ViralVerify, PlasClass, PLSDB, SCAPP |
-| 8 | Phylogeny/Taxonomy and Annotation | GTDB-tk, CheckM2, Prokka, RGI, MMseqs2, MMSeqs2 taxonomy |
+| 6 | Binning | SemiBin2 |
+| 9 | Plasmids Assembly /Examination | ViralVerify, PlasClass, PLSDB |
+| 8 | Phylogeny/Taxonomy and Annotation | GTDB-tk, CheckM2, Prokka, RGI, MMseqs2, Metabuli |
+
+**Note on Nanopore data:** Nanopore reads are assembled with metaMDBG, which is designed for high-accuracy reads (ONT R10.4+ chemistry).
+For older ONT data (before R10.4), please use version 0.14.3 of the Metagenomics-Toolkit in CloWM, which assembles Nanopore reads with metaFlye.
+
+## Aggregation workflow
+
+In addition to the per-sample-workflow the dereplication (1) and abundance table step (2) of the aggregation workflow is integrated in CloWM.
+
+**Schema of the Metagenomics-Toolkit aggregation workflow:**
+![aggregation-workflow](https://openstack.cebitec.uni-bielefeld.de:8080/clowm/IBG-5_Grafik-Veroeffentlichung-A4_SecondP_V02.jpg)
+
 
 ## Databases
 
 The following databases are used:
-  - GTDB (Genome Taxonomy Database)
+  - GTDB (Genome Taxonomy Database, used by GTDB-Tk and Metabuli)
   - VFDB (Virulence Factors Database)
   - KEGG (Kyoto Encyclopedia of Genes and Genomes)
   - bacmet20 (Antibacterial Biocide- and Metal Resistance Genes Database)

@@ -13,7 +13,7 @@ The output contains the following files:
 ## Binning
 The output contains:
 
-* the binning results in the MetaBAT folder.
+* the binning results in the SemiBin2 folder.
 * the coverage of each contig and MAG.
 * the read mapping to each contig and MAG, and the corresponding mapping statistics.
 
@@ -43,9 +43,10 @@ The following output files are produced:
 * `SAMPLE_unbinned.databasename.blast.tsv` for the unbinned contigs
 * `SAMPLE_plasmid.databasename.blast.tsv` for the assembled plasmids
 
-### MMseqs2 - Taxonomy
-By identifying homologous through searches against a provided MMseqs2 GTDB taxonomy-database, MMseqs2 can compute the lowest
-common ancestor. This lowest common ancestor is a robust taxonomic label for unknown sequences. These labels are presented in form of an `*.taxonomy.tsv` file, a `*.krakenStyleTaxonomy.out` formatted in accordance to the [KRAKEN](https://ccb.jhu.edu/software/kraken/) tool outputs and an interactive [KRONA](https://github.com/marbl/Krona/wiki) plot in form of a html website `*.krona.html`.
+### Metabuli
+Metabuli assigns a taxonomic label to every contig (or MAG) by matching metamers against the Metabuli GTDB database.
+The results are a `*_classifications.tsv` file, a `*_report.tsv` file in Kraken style report format
+and an interactive [KRONA](https://github.com/marbl/Krona/wiki) plot `*_krona.html`.
 
 ### Resistance Gene Identifier (rgi)
 The `*rgi.tsv` files contain the found CARD genes.
@@ -53,6 +54,7 @@ The `*rgi.tsv` files contain the found CARD genes.
 ## Plasmids
 
 ### SCAPP
+*SCAPP is currently disabled due to runtime issues!*
 SCAPP detects plasmid sequences out of the samples assembly graph. It reports sequences as gzipped FASTA files
 (`*_plasmids.fasta.gz`). A basic statistic (`*_plasmids_stats.tsv`) per plasmid and a summary statistic
 (`*_plasmids_summary_stats.tsv`) over all plasmids is also generated. CoverM coverage metrics are generated for all
@@ -72,3 +74,13 @@ the found sequences is reported in `*.tsv` and the metadata of the filtered sequ
 ### Filtered
 All contigs that were identified as plasmids by all tools that were activated as a filter (e.g. `--steps.plasmid.PlasClass.filter`). 
 If `AND` is specified, only contigs reported as plasmid by all tools will be returned, otherwise all contigs reported as plasmid by at least one tool will be returned. Which tools detected a plasmid on which contig is saved in a file named `*_detection_tools.tsv`.
+
+## Dereplication
+
+Results of the dereplication can be found in the folder `AGGREGATED` where BINs (per default all BINs above medium quality) are clustered and a representative is chosen.
+
+### Clusters
+The clusters are found within the `dereplication` folder which contains the clusters as well as the selected represantatives in subfolders.
+
+### Abundance Table
+An abundance table with the abundance of all representative MAGs according to read mapping of the individual samples is located in the `readMapping` folder.

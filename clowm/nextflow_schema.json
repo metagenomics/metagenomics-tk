@@ -175,32 +175,17 @@
       "default": "",
       "fa_icon": "fas fa-bars-staggered",
       "properties": {
-        "steps.assembly.megahit.additionalParams": {
+        "steps.assembly.metaspades.additionalParams": {
           "type": "string",
-          "description": "Command line parameters for megahit.",
-          "displayName": "megahit additional parameters",
-          "help_text": "--mem-flag 0 to use minimum memory, --mem-flag 1 (default) moderate memory and --mem-flag 2 all memory \nmeta-sensitive: '--min-count 1 --k-list 21,29,39,49,...,129,141' \n meta-large:  '--k-min  27  --k-max 127 --k-step 10' (large & complex metagenomes, like soil)",
-          "default": "  --min-contig-len 1000 --presets meta-sensitive "
+          "description": "Command line parameters for metaSPAdes.",
+          "displayName": "metaSPAdes additional parameters",
+          "default": " "
         },
-        "steps.assembly.megahit.fastg": {
+        "steps.assembly.metaspades.fastg": {
           "type": "boolean",
           "description": "Fastg output",
           "displayName": "fastg output",
           "default": true,
-          "hidden": true
-        },
-        "steps.assembly.megahit.resources.RAM.mode": {
-          "description": "Flag to predict resources",
-          "displayName": "predict resource",
-          "enum": ["DEFAULT", "PREDICT"],
-          "default": "PREDICT",
-          "hidden": true
-        },
-        "steps.assembly.megahit.resources.RAM.predictMinLabel": {
-          "type": "string",
-          "description": "Default label for resource allocation",
-          "displayName": "resource label",
-          "default": "medium",
           "hidden": true
         }
       }
@@ -251,12 +236,12 @@
           "displayName": "genome coverage additional parameters",
           "default": " --min-covered-fraction 0 --min-read-percent-identity 100 --min-read-aligned-percent 100 "
         },
-        "steps.binning.metabat.additionalParams": {
+        "steps.binning.semibin2.additionalParams": {
           "type": "string",
-          "description": "Command line parameters for metabat.",
-          "displayName": "metabat additional parameters",
-          "help_text": "Set --seed positive numbers to reproduce the result exactly. Otherwise, random seed will be set each time.",
-          "default": "  --seed 234234 "
+          "description": "Command line parameters for SemiBin2 (single_easy_bin).",
+          "displayName": "SemiBin2 additional parameters",
+          "help_text": "Without --environment SemiBin2 trains a model for each sample (slower, usually better bins). A pre-trained model can be selected with e.g. --environment global.",
+          "default": " "
         }
       }
     },
@@ -282,19 +267,19 @@
         "steps.binningONT.contigsCoverage.additionalParams": {
           "type": "string",
           "description": "Command line parameters for contigs coverage.",
-          "default": " --min-covered-fraction 0  --min-read-aligned-percent 100 ",
+          "default": " --min-covered-fraction 0 ",
           "hidden": true
         },
         "steps.binningONT.genomeCoverage.additionalParams": {
           "type": "string",
           "description": "Command line parameters for genome coverage.",
-          "default": " --min-covered-fraction 0  --min-read-aligned-percent 100 ",
+          "default": " --min-covered-fraction 0 ",
           "hidden": true
         },
-        "steps.binningONT.metabat.additionalParams": {
+        "steps.binningONT.semibin2.additionalParams": {
           "type": "string",
-          "description": "Command line parameters for metabat.",
-          "default": " --seed 234234 ",
+          "description": "Command line parameters for SemiBin2 (single_easy_bin). --sequencing-type long_read is required for Nanopore data.",
+          "default": " --sequencing-type long_read ",
           "hidden": true
         }
       }
@@ -475,39 +460,24 @@
           "displayName": "rgi database path.",
           "hidden": true
         },
-        "steps.annotation.mmseqs2_taxonomy.runOnMAGs": {
+        "steps.annotation.metabuli.runOnMAGs": {
           "type": "boolean",
           "description": "Run taxonomy classification on MAGs and unbinable contigs or just the later",
           "displayName": "Run taxonomy classification on MAGs and unbinable contigs or just the later",
           "hidden": true,
           "default": true
         },
-        "steps.annotation.mmseqs2_taxonomy.gtdb.params": {
+        "steps.annotation.metabuli.gtdb.params": {
           "type": "string",
-          "description": "Command line parameters for mmseqs2_taxonomy vs gtdb.",
-          "displayName": " mmseqs2_taxonomy vs gtdb parameters",
+          "description": "Command line parameters for Metabuli vs gtdb.",
+          "displayName": "Metabuli vs gtdb parameters",
           "hidden": true,
-          "default": " --lca-ranks superkingdom,phylum,class,order,family,genus,species,subspecies --max-seqs 300 --max-accept 50 --cov-mode 2 -e 0.001 --e-profile 0.01 "
+          "default": " "
         },
-        "steps.annotation.mmseqs2_taxonomy.gtdb.ramMode": {
-          "type": "boolean",
-          "default": false,
-          "description": "Load database into memory to speed up classification, only works if --db-load-mode 3 is set in params",
-          "displayName": "Load database into memory to speed up classification, only works if --db-load-mode 3 is set in params",
-          "hidden": true
-        },
-        "steps.annotation.mmseqs2_taxonomy.gtdb.initialMaxSensitivity": {
-          "type": "integer",
-          "default": 6,
-          "minimum": 1,
-          "maximum": 12,
-          "description": "Initial maximum sensitivity for mmseqs",
-          "hidden": true
-        },
-        "steps.annotation.mmseqs2_taxonomy.gtdb.database.extractedDBPath": {
+        "steps.annotation.metabuli.gtdb.database.extractedDBPath": {
           "type": "string",
-          "description": "db path for mmseqs2_taxonomy vs gtdb.",
-          "displayName": "db path for mmseqs2_taxonomy vs gtdb.",
+          "description": "db path for Metabuli vs gtdb.",
+          "displayName": "db path for Metabuli vs gtdb.",
           "hidden": true
         },
         "steps.annotation.keggFromBlast.database.extractedDBPath": {
@@ -560,55 +530,6 @@
       "default": "",
       "fa_icon": "fas fa-circle-notch",
       "properties": {
-        "steps.plasmid.SCAPP.additionalParams.bwa2": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP bwa2.",
-          "displayName": "SCAPP bwa2 additional parameters",
-          "hidden": true,
-          "default": " "
-        },
-        "steps.plasmid.SCAPP.additionalParams.SCAPP": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP.",
-          "displayName": "SCAPP additional parameters",
-          "hidden": true,
-          "default": " "
-        },
-        "steps.plasmid.SCAPP.additionalParams.covermONT": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP coverm.",
-          "displayName": "SCAPP covermONT additional parameters",
-          "hidden": true,
-          "default": " --min-covered-fraction 0 --min-read-aligned-percent 100 "
-        },
-        "steps.plasmid.SCAPP.additionalParams.coverm": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP coverm.",
-          "displayName": "SCAPP coverm additional parameters",
-          "hidden": true,
-          "default": " --min-covered-fraction 0 --min-read-percent-identity 100 --min-read-aligned-percent 100 "
-        },
-        "steps.plasmid.SCAPP.additionalParams.minimap": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP minimap.",
-          "displayName": "SCAPP minimap additional parameters",
-          "hidden": true,
-          "default": " "
-        },
-        "steps.plasmid.SCAPP.additionalParams.samtoolsViewBwa2": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP samtoolsViewBwa2.",
-          "displayName": "SCAPP samtoolsViewBwa2 additional parameters",
-          "hidden": true,
-          "default": " -F 3584 "
-        },
-        "steps.plasmid.SCAPP.additionalParams.samtoolsViewMinimap": {
-          "type": "string",
-          "description": "Command line parameters for SCAPP samtoolsViewMinimap.",
-          "displayName": "SCAPP samtoolsViewMinimap additional parameters",
-          "hidden": true,
-          "default": " "
-        },
         "steps.plasmid.ViralVerifyPlasmid.filter": {
           "type": "boolean",
           "description": "ViralVerifyPlasmid filter",
@@ -701,6 +622,137 @@
           "default": " -v 0.1 -d 0.1 "
         }
       }
+    },
+    "dereplication": {
+      "title": "Dereplication",
+      "type": "object",
+      "description": "",
+      "default": "",
+      "fa_icon": "fas fa-code-branch",
+      "properties": {
+        "steps.dereplication.bottomUpClustering.minimumCompleteness": {
+          "type": "integer",
+          "description": "Minimum completeness for MAGs in dereplication",
+          "displayName": "Minimum completeness",
+          "hidden": true,
+          "default": 50
+        },
+        "steps.dereplication.bottomUpClustering.maximumContamination": {
+          "type": "integer",
+          "description": "Maximum contamination for MAGs in dereplication",
+          "displayName": "Maximum contamination",
+          "hidden": true,
+          "default": 5
+        },
+        "steps.dereplication.bottomUpClustering.ANIBuffer": {
+          "type": "integer",
+          "description": "Buffer size for ANI calculation",
+          "displayName": "ANI buffer",
+          "hidden": true,
+          "default": 20
+        },
+        "steps.dereplication.bottomUpClustering.mashBuffer": {
+          "type": "integer",
+          "description": "Buffer size for Mash sketch",
+          "displayName": "Mash buffer",
+          "hidden": true,
+          "default": 2000
+        },
+        "steps.dereplication.bottomUpClustering.method": {
+          "type": "string",
+          "description": "Method for dereplication",
+          "displayName": "Dereplication method",
+          "enum": ["ANI", "MASH"],
+          "hidden": true,
+          "default": "ANI"
+        },
+        "steps.dereplication.bottomUpClustering.additionalParams.mash_sketch": {
+          "type": "string",
+          "description": "Additional parameters for Mash sketch",
+          "displayName": "Mash sketch additional parameters",
+          "hidden": true,
+          "default": " "
+        },
+        "steps.dereplication.bottomUpClustering.additionalParams.mash_dist": {
+          "type": "string",
+          "description": "Additional parameters for Mash dist",
+          "displayName": "Mash dist additional parameters",
+          "hidden": true,
+          "default": " "
+        },
+        "steps.dereplication.bottomUpClustering.additionalParams.cluster": {
+          "type": "string",
+          "description": "Additional parameters for clustering",
+          "displayName": "Cluster additional parameters",
+          "hidden": true,
+          "default": " -c 0.05 "
+        },
+        "steps.dereplication.bottomUpClustering.additionalParams.pyani": {
+          "type": "string",
+          "description": "Additional parameters for pyani",
+          "displayName": "Pyani additional parameters",
+          "hidden": true,
+          "default": " -m ANIb "
+        },
+        "steps.dereplication.bottomUpClustering.additionalParams.representativeAniCutoff": {
+          "type": "number",
+          "description": "ANI cutoff for representative MAG selection",
+          "displayName": "Representative ANI cutoff",
+          "hidden": true,
+          "default": 0.95
+        }
+      }
+    },
+    "readmapping": {
+      "title": "Abundance profile",
+      "type": "object",
+      "description": "",
+      "default": "",
+      "fa_icon": "fas fa-ranking-star",
+      "properties": {
+        "steps.readMapping.bwa2.additionalParams.bwa2_index": {
+          "type": "string",
+          "description": "Command line parameters for BWA2 index.",
+          "displayName": "BWA2 index additional parameters",
+          "hidden": true,
+          "default": " "
+        },
+        "steps.readMapping.bwa2.additionalParams.bwa2_mem": {
+          "type": "string",
+          "description": "Command line parameters for BWA2 MEM.",
+          "displayName": "BWA2 MEM additional parameters",
+          "hidden": true,
+          "default": " "
+        },
+        "steps.readMapping.coverm": {
+          "type": "string",
+          "description": "Command line parameters for coverm (Illumina).",
+          "displayName": "Coverm additional parameters",
+          "hidden": true,
+          "default": " --min-covered-fraction 80  --min-read-percent-identity 95 --min-read-aligned-percent 95 "
+        },
+        "steps.readMapping.covermONT": {
+          "type": "string",
+          "description": "Command line parameters for coverm (ONT).",
+          "displayName": "Coverm ONT additional parameters",
+          "hidden": true,
+          "default": " --min-covered-fraction 80 "
+        },
+        "steps.readMapping.minimap.additionalParams.minimap_index": {
+          "type": "string",
+          "description": "Command line parameters for Minimap index.",
+          "displayName": "Minimap index additional parameters",
+          "hidden": true,
+          "default": " "
+        },
+        "steps.readMapping.minimap.additionalParams.minimap": {
+          "type": "string",
+          "description": "Command line parameters for Minimap.",
+          "displayName": "Minimap additional parameters",
+          "hidden": true,
+          "default": " "
+        }
+      }
     }
   },
   "allOf": [
@@ -711,16 +763,34 @@
       "$ref": "#/definitions/quality_control"
     },
     {
+      "$ref": "#/definitions/quality_control_ont"
+    },
+    {
       "$ref": "#/definitions/assembly"
+    },
+    {
+      "$ref": "#/definitions/assembly_ont"
     },
     {
       "$ref": "#/definitions/binning"
     },
     {
+      "$ref": "#/definitions/binning_ont"
+    },
+    {
       "$ref": "#/definitions/mag_annotation"
     },
     {
+      "$ref": "#/definitions/export_emgb"
+    },
+    {
       "$ref": "#/definitions/plasmid"
+    },
+    {
+      "$ref": "#/definitions/dereplication"
+    },
+    {
+      "$ref": "#/definitions/readmapping"
     }
   ]
 }
