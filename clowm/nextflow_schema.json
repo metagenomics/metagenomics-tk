@@ -267,13 +267,13 @@
         "steps.binningONT.contigsCoverage.additionalParams": {
           "type": "string",
           "description": "Command line parameters for contigs coverage.",
-          "default": " --min-covered-fraction 0  --min-read-aligned-percent 100 ",
+          "default": " --min-covered-fraction 0 ",
           "hidden": true
         },
         "steps.binningONT.genomeCoverage.additionalParams": {
           "type": "string",
           "description": "Command line parameters for genome coverage.",
-          "default": " --min-covered-fraction 0  --min-read-aligned-percent 100 ",
+          "default": " --min-covered-fraction 0 ",
           "hidden": true
         },
         "steps.binningONT.semibin2.additionalParams": {
@@ -736,7 +736,7 @@
           "description": "Command line parameters for coverm (ONT).",
           "displayName": "Coverm ONT additional parameters",
           "hidden": true,
-          "default": " --min-covered-fraction 80  --min-read-aligned-percent 95 "
+          "default": " --min-covered-fraction 80 "
         },
         "steps.readMapping.minimap.additionalParams.minimap_index": {
           "type": "string",
