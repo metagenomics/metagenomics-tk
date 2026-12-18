@@ -724,7 +724,7 @@
           "hidden": true,
           "default": " -m ANIb "
         },
-        "steps.dereplication.bottomUpClustering.representativeAniCutoff": {
+        "steps.dereplication.bottomUpClustering.additionalParams.representativeAniCutoff": {
           "type": "number",
           "description": "ANI cutoff for representative MAG selection",
           "displayName": "Representative ANI cutoff",
@@ -793,13 +793,25 @@
       "$ref": "#/definitions/quality_control"
     },
     {
+      "$ref": "#/definitions/quality_control_ont"
+    },
+    {
       "$ref": "#/definitions/assembly"
+    },
+    {
+      "$ref": "#/definitions/assembly_ont"
     },
     {
       "$ref": "#/definitions/binning"
     },
     {
+      "$ref": "#/definitions/binning_ont"
+    },
+    {
       "$ref": "#/definitions/mag_annotation"
+    },
+    {
+      "$ref": "#/definitions/export_emgb"
     },
     {
       "$ref": "#/definitions/plasmid"
