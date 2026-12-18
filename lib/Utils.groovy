@@ -170,6 +170,10 @@ class Utils {
   * It creates a list of indices of chunks of the input file based on the input parameters.
   */
   static List splitFilesIndex(seqCount, chunkSize, sample){
+    // An empty file has no chunks. Without this check 1..0 would be a descending range with two bogus chunks.
+    if(seqCount == 0){
+      return []
+    }
     int chunk=seqCount.intdiv(chunkSize)
     if(seqCount.mod(chunkSize) != 0){
       chunk = chunk + 1
