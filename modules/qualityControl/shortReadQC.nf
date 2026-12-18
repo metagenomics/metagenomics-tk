@@ -3,7 +3,9 @@ include { wSaveSettingsList } from '../config/module'
 
 process pFastpSplit {
 
-    label 'highmemMedium'
+    memory { Utils.getMemoryResources(params.resources.medium, "${sample}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.medium, "${sample}", task.attempt, params.resources) }
 
     tag "Sample: $sample"
 
@@ -11,14 +13,12 @@ process pFastpSplit {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "fastp", params.modules.qc, filename) }
 
-    when params?.steps.containsKey("qc") && params?.steps?.qc.containsKey("fastp")
-
     container "${params.fastp_image}"
 
-    time params.steps.containsKey("qc") ? Utils.setTimeLimit(params.steps.qc.fastp, params.modules.qc.process.fastp.defaults, params.resources.highmemMedium) : ""
+    time params.steps.containsKey("qc") ? Utils.setTimeLimit(params.steps.qc.fastp, params.modules.qc.process.fastp.defaults, params.resources.medium) : ""
 
     input:
-    tuple val(sample), path(read1, stageAs: "read1.fq.gz"), path(read2, stageAs: "read2.fq.gz")
+    tuple val(sample), path(read1, stageAs: "read1.fq.gz"), path(read2, stageAs: "read2.fq.gz"), env(isInterleaved)
 
     output:
     tuple val("${sample}"), path("${sample}_interleaved.qc.fq.gz"), optional: true, emit: readsPair
@@ -48,7 +48,7 @@ process pFilterHuman {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "filterHuman", params.modules.qc, filename) }
 
-    when params.steps.containsKey("qc") && params?.steps?.qc.containsKey("filterHuman")
+    containerOptions Utils.getDockerMount(params.steps?.qc?.filterHuman?.database, params, apptainer=params.apptainer) + (params.apptainer ? "" : Utils.getDockerNetwork())
 
     container "${params.scrubber_image}"
 
@@ -88,8 +88,6 @@ process pNonpareil {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "nonpareil", params.modules.qc, filename) }
 
-    when params.steps.containsKey("qc") && params?.steps?.qc.containsKey("nonpareil")
-
     container "${params.nonpareil_image}"
 
     input:
@@ -121,8 +119,6 @@ process pKMC {
     container "${params.kmc_image}"
 
     time params.steps.containsKey("qc") && params?.steps?.qc.containsKey("kmc") ? Utils.setTimeLimit(params.steps.qc.kmc, params.modules.qc.process.kmc.defaults, params.resources.small) : ""
-
-    when params.steps.containsKey("qc") && params?.steps?.qc.containsKey("kmc")
 
     input:
     tuple val(sample), path(interleavedReads, stageAs: 'interleaved.fq.gz'), path(unpairedReads)
@@ -183,7 +179,9 @@ process pKMC {
 
 process pFastpSplitDownload {
 
-    label 'highmemMedium'
+    memory { Utils.getMemoryResources(params.resources.medium, "${sample}", task.attempt, params.resources) }
+
+    cpus { Utils.getCPUsResources(params.resources.medium, "${sample}", task.attempt, params.resources) }
 
     tag "Sample: $sample"
 
@@ -191,16 +189,14 @@ process pFastpSplitDownload {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> Output.getOutput("${sample}", params.runid, "fastp", params.modules.qc, filename) }
 
-    time params.steps.containsKey("qc") ? Utils.setTimeLimit(params.steps.qc.fastp, params.modules.qc.process.fastpDownload.defaults, params.resources.highmemMedium) : ""
-
-    when params?.steps.containsKey("qc") && params?.steps?.qc.containsKey("fastp")
+    time params.steps.containsKey("qc") ? Utils.setTimeLimit(params.steps.qc.fastp, params.modules.qc.process.fastpDownload.defaults, params.resources.medium) : ""
 
     container "${params.fastp_image}"
 
     containerOptions (params.apptainer ? "" : Utils.getDockerNetwork())
 
     input:
-    tuple val(sample), env(read1Url), env(read2Url)
+    tuple val(sample), env(read1Url), env(read2Url), env(isInterleaved)
 
     output:
     tuple val("${sample}"), path("${sample}_interleaved.qc.fq.gz"), optional: true, emit: readsPair
@@ -222,34 +218,57 @@ workflow _wFastqSplit {
        take:
          reads
        main:
+            READS_IDX=1
+
             // Check if files are S3 URLs and if the download parameter is specified in the config
-            FASTP_FILE_IDX = 1
             reads | branch {
-              download: it[2].startsWith("s3://") && params?.steps?.qc.fastp.containsKey("download")
+              download: it[READS_IDX].startsWith("s3://") && params?.steps?.qc.fastp.containsKey("download")
               noDownload: !params?.steps?.qc.fastp.containsKey("download")
              } | set { samples }
 
-             samples.noDownload | pFastpSplit 
-             samples.download | pFastpSplitDownload
+             // Check whether fastq files are in interleaved format 
+             samples.noDownload
+                | map { sample, reads1, reads2 -> [sample, reads1, reads2,  file(reads2).name == "empty"? true: false]} 
+                | pFastpSplit 
+
+             samples.download 
+                | map { sample, reads1, reads2 -> [sample, reads1, reads2,  file(reads2).name == "empty"? true: false]} 
+                | pFastpSplitDownload
 
              pFastpSplit.out.readsPair | mix(pFastpSplitDownload.out.readsPair) | set {readsPair}
              pFastpSplit.out.readsSingle | mix(pFastpSplitDownload.out.readsSingle) | set {readsSingle}
 
              readsPair | join(readsSingle) | set{ singleAndPairReads }
-             filteredSeqs = Channel.empty()
-             if(params.steps.containsKey("qc") && params.steps.qc.containsKey("filterHuman")){
-	        singleAndPairReads | pFilterHuman
-		pFilterHuman.out.filteredSeqs | set {filteredSeqs}
-             } else {
-	        singleAndPairReads | set {filteredSeqs}
-             }
-             filteredSeqs | (pNonpareil & pKMC)
 
+             filteredSeqs = channel.empty()
+             readsPairFinal = channel.empty()
+             readsSingleFinal = channel.empty()
+             if(params.steps.containsKey("qc") && params.steps.qc.containsKey("filterHuman")){
+	            singleAndPairReads | pFilterHuman
+		        pFilterHuman.out.filteredSeqs | set {filteredSeqs}
+                pFilterHuman.out.interleaved | set {readsPairFinal}
+                pFilterHuman.out.unpaired | set {readsSingleFinal}
+             } else {
+	            singleAndPairReads | set {filteredSeqs}
+                readsPair | set {readsPairFinal}
+                readsSingle | set {readsSingleFinal}
+             }
+             nonpareilIndex = channel.empty()
+             if(params.steps.containsKey("qc") && params.steps.qc.containsKey("nonpareil")){
+                filteredSeqs | pNonpareil
+                pNonpareil.out.nonpareilIndex | set {nonpareilIndex}
+             }
+
+             kmerFrequencies = channel.empty()
+             if(params.steps.containsKey("qc") && params.steps.qc.containsKey("kmc")){
+                filteredSeqs | pKMC
+                pKMC.out.histogram | set {kmerFrequencies}
+             }
       emit:
-        nonpareilIndex = pNonpareil.out.nonpareilIndex
-        kmerFrequencies = pKMC.out.histogram 
-        readsPair = readsPair
-        readsSingle = readsSingle
+        nonpareilIndex = nonpareilIndex
+        kmerFrequencies = kmerFrequencies
+        readsPair = readsPairFinal
+        readsSingle = readsSingleFinal
 }
 
 

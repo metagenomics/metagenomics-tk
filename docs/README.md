@@ -10,7 +10,7 @@ Furthermore, the Metagenomics-Toolkit includes a machine learning-optimized asse
 ## Schematic Overview
 
 The Toolkit can be applied in two steps which can be either applied in one execution or in two executions consecutively. 
-In addition, each module c0an be executed separately. 
+In addition, each module can be executed separately. 
 
 ### Per-Sample Pipeline Overview
 
@@ -45,5 +45,7 @@ NAR Genomics and Bioinformatics, Volume 7, Issue 3, September 2025, lqaf093, [ht
 * If you are interested in testing the basic workflow, we recommend that you read the [Quickstart](quickstart.md) page.
 
 * In case you want to run the workflow on a cluster then you can skip the Quickstart page and start directly with the [Getting Started](overview.md) section.
+
+* Benchmark results of selected releases can be viewed on the [Release Benchmarks](benchmarks.md) page.
 
 * If you want to run a specific module, then you can start with the [modules section](modules/introduction.md). 

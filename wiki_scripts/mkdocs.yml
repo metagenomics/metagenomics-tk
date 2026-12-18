@@ -18,6 +18,7 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true 
   - pymdownx.snippets:
+      base_path: [!ENV [WIKI_SNIPPET_BASE, "."], "."]
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
@@ -47,9 +48,12 @@ theme:
 extra:
   version:
     provider: mike
+extra_javascript:
+  - javascripts/benchmarks.js
 nav:
   - "Introduction": README.md
   - "Quickstart": quickstart.md 
+  - "Release Benchmarks": benchmarks.md
   - "Getting Started":
     - "Overview": overview.md
     - "Full Pipeline": full_pipeline.md
@@ -63,6 +67,7 @@ nav:
     - modules/qualityControl.md
     - modules/annotation.md
     - modules/assembly.md
+    - modules/binning.md
     - modules/cooccurrence.md
     - modules/dereplication.md
     - modules/fragment_recruitment.md

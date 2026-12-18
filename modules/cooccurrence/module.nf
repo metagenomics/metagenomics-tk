@@ -150,7 +150,7 @@ process pVerticalConcatFinal {
 MAX_SMETANA_RETRIES = 10
 process pSmetanaEdges {
 
-    label 'highmemLarge'
+    label 'large'
 
     cache 'deep'
 

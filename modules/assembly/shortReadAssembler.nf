@@ -26,8 +26,6 @@ process pPredictFlavor {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "predictFlavor", filename) }
 
-    when params?.steps.containsKey("assembly") && params?.steps?.assembly.containsKey("megahit")
-
     container "${params.assemblerResourceEstimator_image}"
 
     input:
@@ -39,20 +37,22 @@ process pPredictFlavor {
     tuple val("${sample}"), env(MEMORY), emit: memory
     tuple val("${sample}"), path("*.tsv"), emit: details
 
-    shell:
+    script:
     error = modelType == "sensitive" ?12 : 5
-    '''
-    zcat !{interleavedReads} !{unpairedReads} | seqkit stats --all -T > seqkit.stats.tsv
-    GC_CONTENT=$(cut -d$'\t' -f 16 seqkit.stats.tsv | tail -n 1)
-    MAX_READ_LEN=$(cut -d$'\t' -f 7 seqkit.stats.tsv | tail -n 1)
-    if [ "${MAX_READ_LEN}" -gt 71 ]; then
-    	MEMORY=$(cli.py predict -m !{model} -k21 !{kmerFrequencies21} -k71 !{kmerFrequencies71} -k13 !{kmerFrequencies13} -e !{error} -g ${GC_CONTENT} -d !{nonpareilDiversity} -o .)
+    """
+    zcat ${interleavedReads} ${unpairedReads} | seqkit stats --all -T > seqkit.stats.tsv
+    GC_CONTENT=\$(cut -d\$'\t' -f 16 seqkit.stats.tsv | tail -n 1)
+    MAX_READ_LEN=\$(cut -d\$'\t' -f 7 seqkit.stats.tsv | tail -n 1)
+    # Round decimal to integer
+    MAX_READ_INT=\$(printf "%.0f" "\${MAX_READ_LEN}")
+    if [ "\${MAX_READ_INT}" -gt 71 ]; then
+    	MEMORY=\$(cli.py predict -m ${model} -k21 ${kmerFrequencies21} -k71 ${kmerFrequencies71} -k13 ${kmerFrequencies13} -e ${error} -g \${GC_CONTENT} -d ${nonpareilDiversity} -o .)
     else
         MEMORY="0"
     fi
-    echo -e "SAMPLE\tMEMORY" > !{sample}_ram_prediction.tsv
-    echo -e "!{sample}\t${MEMORY}" >> !{sample}_ram_prediction.tsv
-    '''
+    echo -e "SAMPLE\tMEMORY" > ${sample}_ram_prediction.tsv
+    echo -e "${sample}\t\${MEMORY}" >> ${sample}_ram_prediction.tsv
+    """
 }
 
 
@@ -110,8 +110,6 @@ process pMegahit {
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "megahit", filename) }
 
-    when params?.steps.containsKey("assembly") && params?.steps?.assembly.containsKey("megahit")
-
     container "${params.megahit_image}"
 
     input:
@@ -123,7 +121,7 @@ process pMegahit {
     tuple val("${sample}"), path("${sample}_contigs.fastg"), env(maxKmer), optional: true, emit: fastg
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
-    shell:
+    script:
     includeUnpairedReads = unpairedReads.name != "NOT_SET" ? " -r ${unpairedReads} " : ''
     convertToFastg = params?.steps?.assembly?.megahit?.fastg ? "TRUE" : "FALSE"
     template 'megahit.sh'
@@ -132,8 +130,6 @@ process pMegahit {
 
 process pMetaspades {
 
-    label 'highmemLarge'
-
     tag "$sample"
 
     publishDir params.output, mode: "${params.publishDirMode}", saveAs: { filename -> getOutput("${sample}", params.runid, "metaspades", filename) }
@@ -141,8 +137,6 @@ process pMetaspades {
     memory { Utils.getMemoryResources(params.resources.highmemLarge, "${sample}", task.attempt, params.resources) }
 
     cpus { Utils.getCPUsResources(params.resources.highmemLarge, "${sample}", task.attempt, params.resources) }
-
-    when params?.steps.containsKey("assembly") && params?.steps?.assembly.containsKey("metaspades")
 
     container "${params.metaspades_image}"
 
@@ -155,7 +149,7 @@ process pMetaspades {
     tuple val("${sample}"), path("${sample}_contigs.fastg"), env(maxKmer), emit: fastg, optional: true
     tuple file(".command.sh"), file(".command.out"), file(".command.err"), file(".command.log")
 
-    shell:
+    script:
     outputFastg = params?.steps?.assembly?.metaspades?.fastg ? "TRUE" : "FALSE"
     memory = task.memory.toGiga()
     template 'metaspades.sh'
@@ -385,8 +379,7 @@ workflow _wCalculateMegahitResources {
 
          model = Channel.empty()
          modelType = Channel.empty()
-         if(params.steps.containsKey("assembly") && params.steps.assembly.containsKey("megahit") \
-		&& params?.steps?.assembly?.megahit?.additionalParams.contains("meta-sensitive")){
+         if(params.steps.assembly.megahit.additionalParams.contains("meta-sensitive")){
          	model = Channel.value(file("${projectDir}/assets/models/assembler/megahit/sensitive.pkl"))
 		modelType = Channel.value("sensitive")
 	 } else {
@@ -427,17 +420,29 @@ workflow _wAssembly {
        nonpareil
        kmerFrequencies
      main:
-       _wCalculateMegahitResources(readsList, nonpareil, kmerFrequencies) | pMegahit
+       megahitContigs = channel.empty()
+       megahitFastg = channel.empty()
+       if(params.steps.containsKey("assembly") && params.steps.assembly.containsKey("megahit")) {
+         _wCalculateMegahitResources(readsList, nonpareil, kmerFrequencies) | pMegahit
+         pMegahit.out.contigs | set { megahitContigs }
+         pMegahit.out.fastg | set { megahitFastg }
+       }
 
        // Metaspades does only accept paired end
        // Thats why orphaned reads are filtered out
        PAIRED_END_ID = 1
        SAMPLE_IDX = 0
-       readsList | map { seq -> [seq[SAMPLE_IDX], seq[PAIRED_END_ID]] } | pMetaspades
+       metaspadesContigs = channel.empty()
+       metaspadesFastg = channel.empty()
+       if(params.steps.containsKey("assembly") && params.steps.assembly.containsKey("metaspades")) {
+         readsList | map { seq -> [seq[SAMPLE_IDX], seq[PAIRED_END_ID]] } | pMetaspades
+         pMetaspades.out.contigs | set { metaspadesContigs }
+         pMetaspades.out.fastg | set { metaspadesFastg }
+       }
 
-       pMegahit.out.contigs | mix(pMetaspades.out.contigs) | set { contigs }
+       megahitContigs | mix(metaspadesContigs) | set { contigs }
 
-       pMegahit.out.fastg | mix(pMetaspades.out.fastg) | set { fastg }
+       megahitFastg | mix(metaspadesFastg) | set { fastg }
        
     emit:
       contigs = contigs

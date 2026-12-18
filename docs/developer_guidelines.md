@@ -215,9 +215,9 @@ pProcess {
 
    ...
 
-  shell:
+  script:
   """
-  supertool !{params.steps.moduleName.processName.parameter}  !{params.steps.moduleName.processName.additionalParams}
+  supertool ${params.steps.moduleName.processName.parameter}  ${params.steps.moduleName.processName.additionalParams}
   """
 }
 
@@ -245,10 +245,10 @@ pProcess {
 
    ...
 
-  shell:
+  script:
   """
-  toolNameA --super-specific-number-flag !{params.steps.moduleName.parameter}
-  toolNameB --similar-flag-to-toolA !{params.steps.moduleName.parameter} 
+  toolNameA --super-specific-number-flag ${params.steps.moduleName.parameter}
+  toolNameB --similar-flag-to-toolA ${params.steps.moduleName.parameter} 
   """
 }
 
@@ -350,6 +350,10 @@ where
 
 You can test your tool against different database inputs by using the `make runDatabaseTest` command. You will have to specify multiple databases 
 that are accessible via https, S3, local path etc. Please check github actions file for how to run these tests.
+
+The configurations that are created for the different database inputs are tested in parallel.
+By default four configurations run at the same time. The number can be changed with the environment variable
+`MODULE_DB_TEST_PARALLEL` (e.g. `make runDatabaseTest MODULE_DB_TEST_PARALLEL=1 ...`). 
 
 ## Polished Variables
 

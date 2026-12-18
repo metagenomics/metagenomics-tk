@@ -51,9 +51,9 @@ process pSCAPP {
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
 
-    shell:
+    script:
     output = getOutput("${sample}", params.runid, "SCAPP", "")
-    template("scapp.sh")
+    template "scapp.sh"
 }
 
 
@@ -86,12 +86,12 @@ process pPLSDB {
     tuple val("${binID}"), val("${output}"), val(params.LOG_LEVELS.INFO), file(".command.sh"), \
         file(".command.out"), file(".command.err"), file(".command.log"), emit: logs
 
-    shell:
+    script:
     output = getOutput("${sample}", params.runid, "PLSDB", "")
     S5CMD_PARAMS=params.steps?.plasmid?.PLSDB?.database?.download?.s5cmd?.params ?: ""
     S3_PLSDB_ACCESS=params?.steps?.plasmid?.PLSDB?.database?.download?.s5cmd && S5CMD_PARAMS.indexOf("--no-sign-request") == -1 ? "\$S3_PLSDB_ACCESS" : ""
     S3_PLSDB_SECRET=params?.steps?.plasmid?.PLSDB?.database?.download?.s5cmd && S5CMD_PARAMS.indexOf("--no-sign-request") == -1 ? "\$S3_PLSDB_SECRET" : ""
-    template("plsdb.sh")
+    template "plsdb.sh"
 }
 
 
@@ -117,6 +117,7 @@ workflow wPlasmidsList {
        _wPlasmids(samplesContigs, assemblyGraph, illuminaReads, ontReads, ontMedianQuality)
     emit:
       newPlasmids = _wPlasmids.out.newPlasmids
+      newPlasmidsStats = _wPlasmids.out.newPlasmidsStats
       newPlasmidsCoverage = _wPlasmids.out.newPlasmidsCoverage
 }
 
@@ -136,10 +137,10 @@ process pCount {
     output:
     tuple val("${sample}"), val("${binID}"), path(plasmids), env(COUNT) 
 
-    shell:
-    '''
-    COUNT=$(seqkit stats -T !{plasmids} | cut -d$'\t' -f 4 | tail -n 1)
-    '''
+    script:
+    """
+    COUNT=\$(seqkit stats -T ${plasmids} | cut -d\$'\t' -f 4 | tail -n 1)
+    """
 }
 
 
@@ -230,10 +231,10 @@ process pCollectFile {
     output:
     tuple val("${sample}"), val("${bin}"), val("${tool}"), path("*_toolOutputConcat_${tool}.tsv")
 
-    shell:
-    '''
-    csvtk -t -T concat !{toolOutputs} > !{sample}_!{bin}_toolOutputConcat_!{tool}.tsv
-    '''
+    script:
+    """
+    csvtk -t -T concat ${toolOutputs} > ${sample}_${bin}_toolOutputConcat_${tool}.tsv
+    """
 }
 
 /*
@@ -277,6 +278,7 @@ workflow _runNonPlasmidAssemblyAnalysis {
 	| mix(pViralVerifyPlasmidLinear.out.plasmidsStats) \
 	| set { plasmidsStats }
 
+      filterLogs = channel.empty()
       if(params?.steps?.plasmid.find{ it.key == "Filter" }?.value){
       	// Group outputs of multiple tools (e.g. Platon and Plasclass output) and use them for filtering
       	SAMPLE_ID_IDX = 0 
@@ -293,12 +295,13 @@ workflow _runNonPlasmidAssemblyAnalysis {
          | pContigsPlasmidsFilter
 
       	pContigsPlasmidsFilter.out.plasmids | set { samplesContigsPlasmids }
+      	pContigsPlasmidsFilter.out.logs | set { filterLogs }
       } else {
       	samplesContigs | set { samplesContigsPlasmids }
       }
 
       _wRunPlasClass.out.logs \
-	| mix(pViralVerifyPlasmidLinear.out.logs) | mix(pPlatonLinear.out.logs) | pDumpLogs
+	| mix(pViralVerifyPlasmidLinear.out.logs) | mix(filterLogs) | mix(pPlatonLinear.out.logs) | pDumpLogs
 
     emit:
       plasmids = samplesContigsPlasmids
@@ -327,27 +330,27 @@ workflow _runCircularAnalysis {
 
        pBowtie2(Channel.value(params.steps.containsKey("plasmid") && params.steps.plasmid?.containsKey("SCAPP") \
                && params.steps?.plasmid?.SCAPP?.additionalParams.containsKey("bowtie")), \
-	Channel.value([Utils.getModulePath(params.modules.plasmids), \
+	Channel.value([params.modules.plasmids, \
 	"SCAPP/readMapping/bowtie", params.steps?.plasmid?.SCAPP?.additionalParams?.bowtie, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewBowtie, \
 	false]), pSCAPP.out.plasmids | join(illuminaReads))
 
        pBwa(Channel.value(params.steps.containsKey("plasmid") && params.steps.plasmid?.containsKey("SCAPP") \
 		&& params.steps?.plasmid?.SCAPP?.additionalParams.containsKey("bwa")), \
-	Channel.value([Utils.getModulePath(params.modules.plasmids), \
+	Channel.value([params.modules.plasmids, \
 	"SCAPP/readMapping/bwa", params.steps?.plasmid?.SCAPP?.additionalParams?.bwa, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewBwa, \
 	false]), pSCAPP.out.plasmids | join(illuminaReads))
 
        pBwa2(Channel.value(params.steps.containsKey("plasmid") && params.steps.plasmid?.containsKey("SCAPP") \
 		&& params.steps?.plasmid?.SCAPP?.additionalParams.containsKey("bwa2")), \
-	Channel.value([Utils.getModulePath(params.modules.plasmids), \
+	Channel.value([params.modules.plasmids, \
 	"SCAPP/readMapping/bwa2", params.steps?.plasmid?.SCAPP?.additionalParams?.bwa2, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewBwa2, \
 	false]), pSCAPP.out.plasmids | join(illuminaReads))
 
        pMinimap2(Channel.value(params.steps.containsKey("plasmid") && params?.steps?.plasmid.containsKey("SCAPP")), \
-	Channel.value([Utils.getModulePath(params.modules.plasmids), \
+	Channel.value([params.modules.plasmids, \
         "SCAPP/readMapping/minimap", params.steps?.plasmid?.SCAPP?.additionalParams?.minimap, \
         params.steps?.plasmid?.SCAPP?.additionalParams?.samtoolsViewMinimap, false]), \
        pSCAPP.out.plasmids | join(ontReads))
@@ -358,10 +361,10 @@ workflow _runCircularAnalysis {
        pMinimap2.out.mappedReads | join(ontMedianQuality, by: SAMPLE_IDX) \
 	| set { covermInputONT }
 
-       pCovermContigsCoverage(Channel.value(true), Channel.value([Utils.getModulePath(params?.modules?.plasmids) \
+       pCovermContigsCoverage(Channel.value(true), Channel.value([params?.modules?.plasmids \
 	,"SCAPP/coverage", params?.steps?.plasmid?.SCAPP?.additionalParams?.coverm]), covermInput) 
 
-       pCovermContigsCoverageONT(Channel.value(true), Channel.value([Utils.getModulePath(params?.modules?.plasmids) \
+       pCovermContigsCoverageONT(Channel.value(true), Channel.value([params?.modules?.plasmids \
 	,"SCAPP/coverage", params?.steps?.plasmid?.SCAPP?.additionalParams?.covermONT]), covermInputONT) 
 
        pCovermContigsCoverage.out.coverage | mix(pCovermContigsCoverageONT.out.coverage) | set { coverage }
@@ -378,6 +381,7 @@ workflow _runCircularAnalysis {
 	| mix(pViralVerifyPlasmidCircular.out.plasmidsStats) \
 	| set { plasmidsStats }
 
+       filterLogs = channel.empty()
        if(params?.steps?.plasmid.find{ it.key == "Filter" }?.value){
       	// Group outputs of multiple tools (e.g. Platon and Plasclass output) and use them for filtering
       	 SAMPLE_ID_IDX = 0 
@@ -394,16 +398,18 @@ workflow _runCircularAnalysis {
           | pCircularPlasmidsFilter
 
       	 pCircularPlasmidsFilter.out.plasmids | set { filteredPlasmids }
+      	 pCircularPlasmidsFilter.out.logs | set { filterLogs }
 
       } else {
       	 newPlasmids | set { filteredPlasmids }
       }
 
       pSCAPP.out.logs | mix(_wRunPlasClass.out.logs)  \
-	| mix(pViralVerifyPlasmidCircular.out.logs) | mix(pPlatonCircular.out.logs) | pDumpLogs
+	| mix(pViralVerifyPlasmidCircular.out.logs) | mix(filterLogs) | mix(pPlatonCircular.out.logs) | pDumpLogs
 
     emit:
       plasmids = filteredPlasmids
+      plasmidsStats = pSCAPP.out.plasmidsStats
       coverage = coverage
 }
 
@@ -428,6 +434,7 @@ workflow _wPlasmids {
 
        pPLSDB.out.logs | mix(_wRunMobTyper.out.logs) | pDumpLogs
      emit:
+       newPlasmidsStats = _runCircularAnalysis.out.plasmidsStats
        newPlasmids = _runCircularAnalysis.out.plasmids
        newPlasmidsCoverage = _runCircularAnalysis.out.coverage
 }

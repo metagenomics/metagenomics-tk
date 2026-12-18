@@ -37,6 +37,9 @@ ifdef PRESET
 	override PARAMS_FILE=""
 endif
 
+# Set RESUME to an empty string to disable resuming previous runs (e.g. for parallel database tests).
+RESUME ?= -resume
+
 ifneq (${PARAMS_FILE}, "")
 	override PARAMS_COMMAND =  -params-file ${PARAMS_FILE}
 endif
@@ -108,10 +111,16 @@ wiki_venv: python_version_check ## Install virtual environment for wiki
 	. wiki_venv/bin/activate && pip install -r wiki_scripts/requirements.txt
 
 wiki_publish: wiki_venv ## Publish the local wiki to ghpages
+	# The scripts embedded in the docs point to master. For a release they are copied and pinned to the release tag.
+	rm -rf wiki_snippets && mkdir -p wiki_snippets && cp -r scripts wiki_snippets/scripts
+	find wiki_snippets -name '*.sh' -exec sed -i \
+		-e 's#refs/heads/master#refs/tags/${TOOLKIT_TAG}#g' \
+		-e 's#nextflow run metagenomics/metagenomics-tk#& -r ${TOOLKIT_TAG}#' {} +
 	( \
 		. wiki_venv/bin/activate; \
-                ./wiki_venv/bin/mike deploy --config-file wiki_scripts/mkdocs.yml --push --update-aliases ${TOOLKIT_TAG} latest; \
+		WIKI_SNIPPET_BASE=$$(pwd)/wiki_snippets ./wiki_venv/bin/mike deploy --config-file wiki_scripts/mkdocs.yml --push --update-aliases ${TOOLKIT_TAG} latest; \
 	)
+	rm -rf wiki_snippets
 	
 dev_wiki: wiki_venv ## Start mkdocs developer session
 	( \
@@ -126,7 +135,7 @@ set_secrets: nextflow ## Set secrets for sensitive data access
 	NXF_HOME=$$PWD/.nextflow ./nextflow secrets set ${SECRET_NAME} ${SECRET_VALUE}
 
 run_small_full_test: nextflow ## Prepares input files like downloading bins and reads and executes Nextflow. The default configuration it runs the full pipeline locally.
-	NXF_HOME=$$PWD/.nextflow ./nextflow run main.nf ${OPTIONS} -ansi-log false -work-dir ${WORK_DIR} -profile ${PROFILE} -resume -entry ${ENTRY} ${PARAMS_COMMAND} --logDir ${LOG_DIR} ; exit $$?
+	NXF_HOME=$$PWD/.nextflow ./nextflow run main.nf ${OPTIONS} -ansi-log false -work-dir ${WORK_DIR} -profile ${PROFILE} ${RESUME} -entry ${ENTRY} ${PARAMS_COMMAND} --logDir ${LOG_DIR} ; exit $$?
 
 
 help: ## Lists available Makefile commands
