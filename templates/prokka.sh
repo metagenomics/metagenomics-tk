@@ -16,6 +16,10 @@ fi
 mv out/*.prodigal.gff  ${BIN_PREFIX}.prodigal.gff
 mv out/*.gff  ${BIN_PREFIX}.prokka.gff
 
+# Prokka can leave empty temporary files (e.g. PROKKA_*.sprot.tmp.NN.faa) in out/ when all CDS are
+# already annotated by an earlier database. They would overwrite the real output files with the same suffix.
+rm -f out/*.tmp.*
+
 # Rename remaining files
 for f in out/* ; do suffix=$(echo "${f##*.}"); mv $f ${BIN_PREFIX}.${suffix}; done
 
