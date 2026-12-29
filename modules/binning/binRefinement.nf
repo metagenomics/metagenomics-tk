@@ -211,6 +211,7 @@ process pBinSpreader {
     input:
     tuple val(sample), path(contigMaps, stageAs: 'inputBinContigMapping.tsv'), val(method), path(contigs), path(gfa), path(paths), path(readsPaired), path(readsUnpaired)
     val(parameters)
+    val(filter)
     val(output)
 
     output:
@@ -238,37 +239,36 @@ process pBinSpreader {
 
     binspreader ${gfa} binSpreaderInputMap.tsv out -t ${task.cpus} --dataset reads.yaml --paths ${paths} ${parameters}
 
-    csvtk cut -H -t -f 2,1 out/binning.tsv > renamed_contig_binning.tsv
+    csvtk cut -H -t -f 2,1 out/binning.tsv > renamed_contig_binning.tsv          # BIN  CONTIG
 
-    OUTDIR="bins"
-    mkdir -p "\$OUTDIR"
-
-    cut -f1 renamed_contig_binning.tsv | sort -u | while read -r bin; do
-
-        # extract IDs belonging to this bin
-        awk -F'\t' -v b="\$bin" '\$1==b {print \$2}' renamed_contig_binning.tsv > "\$OUTDIR/\${bin}.ids.txt"
-
+    cut -f1 binSpreaderInputMap.tsv | sort -u > input_contigs.txt                # pre-binned CONTIGs
+    seqkit fx2tab -nli "${contigs}" | awk -F'\t' '{print \$1"\t"\$2}' > contig_lengths.tsv   # CONTIG  LEN
+    
+    awk -F'\t' -v MIN=${filter} '
+        FNR==1 { f++ }
+        f==1 { len[\$1]=\$2; next }                 # contig_lengths.tsv : CONTIG LEN
+        f==2 { keep[\$1]=1;  next }                 # input_contigs.txt  : pre-binned CONTIGs
+        (\$2 in keep) || (len[\$2]+0 >= MIN)        # renamed_contig_binning.tsv : BIN CONTIG  -> keep on 2 
+    ' contig_lengths.tsv input_contigs.txt renamed_contig_binning.tsv > renamed_contig_binning.filtered.tsv
+    
+    OUTDIR="bins"; mkdir -p "\$OUTDIR"
+    
+    cut -f1 renamed_contig_binning.filtered.tsv | sort -u | while read -r bin; do
+        awk -F'\t' -v b="\$bin" '\$1==b {print \$2}' renamed_contig_binning.filtered.tsv > "\$OUTDIR/\${bin}.ids.txt"   # <-- filtered
         ID=\$(echo \${bin} | rev | cut -d '.' -f 2 | rev)
-
-        # fetch those sequences from the contigs file
         seqkit grep -f "\$OUTDIR/\${bin}.ids.txt" ${contigs} \
-            | seqkit replace  -p '(.*)' -r "\\\${1} MAG=\${ID}" > "\$OUTDIR/\${bin}"
-
+    	| seqkit replace -p '(.*)' -r "\\\${1} MAG=\${ID}" > "\$OUTDIR/\${bin}"
         rm "\$OUTDIR/\${bin}.ids.txt"
     done
-
+    
     mkdir -p mapping
-
     BIN_CONTIG_MAPPING=mapping/${sample}_bin_contig_mapping.tsv
-
-    sed '1i BIN_ID\tCONTIG\tBINNER' renamed_contig_binning.tsv \
-     | sed '2,\$s/\$/\tBINSPREADER/' > \${BIN_CONTIG_MAPPING}
-
-    cut -f1 renamed_contig_binning.tsv | sort -u > "\$OUTDIR/binned_ids.txt"
-
+    sed '1i BIN_ID\tCONTIG\tBINNER' renamed_contig_binning.filtered.tsv \
+      | sed '2,\$s/\$/\tBINSPREADER/' > \${BIN_CONTIG_MAPPING}
+    
+    cut -f2 renamed_contig_binning.filtered.tsv | sort -u > "\$OUTDIR/binned_ids.txt"   # <-- contigs
     seqkit grep -v -f "\$OUTDIR/binned_ids.txt" ${contigs} \
-        | seqkit replace  -p '(.*)' -r "\\\${1} MAG=NotBinned" > "\$OUTDIR/${sample}_notBinned.fa"
-
+        | seqkit replace -p '(.*)' -r "\\\${1} MAG=NotBinned" > "\$OUTDIR/${sample}_notBinned.fa"
     rm "\$OUTDIR/binned_ids.txt"
     """
 }
@@ -589,6 +589,7 @@ workflow _wBinSpreaderAfterPerSample {
         paths
         reads
         binSpreaderParameters
+        binSpreaderFilter
     main:
         SAMPLE_IDX = 0
         METHOD_WITHOUT_BINSPREADER_IDX = 0
@@ -599,7 +600,7 @@ workflow _wBinSpreaderAfterPerSample {
          | combine(reads, by: SAMPLE_IDX)
          | set { binSpreaderInput }
 
-        pBinSpreader(binSpreaderInput, binSpreaderParameters, channel.value("refinement/binSpreaderAfterPerSample")) 
+        pBinSpreader(binSpreaderInput, binSpreaderParameters, binSpreaderFilter, channel.value("refinement/binSpreaderAfterPerSample")) 
 
         pBinSpreader.out.bins | set { bins } 
         pBinSpreader.out.notBinned | set { notBinned }
@@ -632,6 +633,7 @@ workflow _wBinSpreaderAfterRefinement {
         paths
         reads
         binSpreaderParameters
+        binSpreaderFilter
     main:
         SAMPLE_IDX = 0
         binContigMapping
@@ -641,7 +643,7 @@ workflow _wBinSpreaderAfterRefinement {
          | combine(reads, by: SAMPLE_IDX)
          | set { binSpreaderInput }
 
-        pBinSpreader(binSpreaderInput, binSpreaderParameters, channel.value("refinement/binSpreaderAfterRefinement"))
+        pBinSpreader(binSpreaderInput, binSpreaderParameters, binSpreaderFilter, channel.value("refinement/binSpreaderAfterRefinement"))
 
         pBinSpreader.out.bins | set { bins }
         pBinSpreader.out.notBinned | set { notBinned }
@@ -755,7 +757,8 @@ workflow _wRefinement {
     allNotBinned | mix(inputNotBinned) | set {allNotBinned}
 
     if (params.steps.containsKey("binRefinement") && params.steps.binRefinement.containsKey("preBinSpreader")) {
-        _wBinSpreaderAfterPerSample(contigs, inputBins, binContigMapping, gfa, paths, reads, channel.value(params.steps.binRefinement.preBinSpreader.additionalParams.binSpreader))
+        _wBinSpreaderAfterPerSample(contigs, inputBins, binContigMapping, gfa, paths, reads, channel.value(params.steps.binRefinement.preBinSpreader.additionalParams.binSpreader),
+		channel.value(params.steps.binRefinement.preBinSpreader.additionalParams.filter))
         _wBinSpreaderAfterPerSample.out.bins | set { bins }
         _wBinSpreaderAfterPerSample.out.notBinned | set { notBinned }
         _wBinSpreaderAfterPerSample.out.binContigMapping | set { binContigMapping }
@@ -796,7 +799,9 @@ workflow _wRefinement {
     }
 
     if (params.steps.containsKey("binRefinement") && params.steps.binRefinement.containsKey("postBinSpreader")) {
-        _wBinSpreaderAfterRefinement(contigs, bins, binContigMapping, gfa, paths, reads, channel.value(params.steps.binRefinement.postBinSpreader.additionalParams.binSpreader))
+        _wBinSpreaderAfterRefinement(contigs, bins, binContigMapping, gfa, paths, reads, 
+		channel.value(params.steps.binRefinement.postBinSpreader.additionalParams.binSpreader),
+		channel.value(params.steps.binRefinement.postBinSpreader.additionalParams.filter))
         _wBinSpreaderAfterRefinement.out.bins | set { bins }
         _wBinSpreaderAfterRefinement.out.notBinned | set { notBinned }
         _wBinSpreaderAfterRefinement.out.binContigMapping | set { binContigMapping }
